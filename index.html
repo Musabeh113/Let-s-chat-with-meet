@@ -1,0 +1,545 @@
+<!doctype html><html lang="ar" dir="rtl"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>دردشتنا</title>
+<style>
+:root{--bg:#f0f4ff;--card:#fff;--ink:#17243a;--sub:#52627a;--accent:#315ee8;--accent2:#e8edff;--line:#cbd5e8;--err:#b42318;--ok:#2f7d4f}
+@media(prefers-color-scheme:dark){:root{--bg:#10151f;--card:#1a2232;--ink:#e7ecf7;--sub:#9aa7bd;--accent:#5b86ff;--accent2:#22304e;--line:#2c3a56;--err:#ff6b6b;--ok:#4caf7d}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,Arial,sans-serif}
+.center{max-width:440px;margin:auto;padding:20px}
+.card{background:var(--card);border-radius:18px;padding:20px;margin:14px 0;box-shadow:0 4px 16px rgba(0,0,0,.08)}
+h1{margin:8px 0}h2{margin:0 0 10px}p{color:var(--sub);margin:6px 0}
+btn,button{border:0;border-radius:12px;padding:12px 16px;background:var(--accent);color:#fff;font-size:15px;font-weight:700;cursor:pointer;margin:4px 0;width:100%;display:block}
+button.alt{background:var(--accent2);color:var(--accent)}
+button.ok{background:var(--ok);color:#fff}
+button.bad{background:var(--err);color:#fff}
+button.sm{padding:7px 12px;font-size:13px;width:auto;display:inline-block}
+input{width:100%;padding:12px;margin:5px 0 9px;border:1px solid var(--line);border-radius:11px;font-size:15px;background:transparent;color:var(--ink)}
+label{font-weight:600;font-size:14px}
+.row{display:flex;gap:8px}.row button{width:50%}
+.msg{min-height:18px;font-size:13px;color:var(--err);margin:2px 0}
+.msg.ok{color:var(--ok)}
+.hidden{display:none}
+.code{font-size:18px;font-weight:700;letter-spacing:2px;color:var(--accent)}
+#app{display:none;height:100%}#app.on{display:flex}
+#sidebar{width:290px;max-width:85vw;background:var(--card);border-left:1px solid var(--line);padding:16px;position:fixed;inset:0 auto 0 0;transform:translateX(-100%);transition:transform .2s;z-index:20;overflow-y:auto}
+#sidebar.open{transform:translateX(0)}
+#scrim{position:fixed;inset:0;background:#0006;z-index:19;display:none}
+#scrim.on{display:block}
+#main{flex:1;display:flex;flex-direction:column;min-width:0}
+.top{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--card)}
+#menuBtn{width:auto;padding:10px 13px;background:var(--accent2);color:var(--accent);flex:0 0 auto;margin:0;position:relative}
+.dot{position:absolute;top:-3px;right:-3px;background:var(--err);color:#fff;border-radius:50%;width:17px;height:17px;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center}
+#srch{margin:0;flex:1}
+#listView,#chatView,#grpSettings{flex:1;overflow-y:auto;padding:12px 14px}
+.item{display:flex;align-items:center;gap:10px;padding:13px 8px;border-bottom:1px solid var(--line);cursor:pointer}
+.av{width:42px;height:42px;border-radius:50%;background:var(--accent2);color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;flex:0 0 auto}
+.iname{font-weight:650}.isub{font-size:12px;color:var(--sub)}
+#msgs{display:flex;flex-direction:column;gap:4px;padding-bottom:8px}
+.mwrap{display:flex;flex-direction:column;position:relative}
+.mwrap.me{align-items:flex-end}
+.mwrap.them{align-items:flex-start}
+.bub{padding:10px 14px;border-radius:14px;max-width:78%;word-break:break-word;font-size:15px;position:relative}
+.bub small.sender{display:block;font-size:11px;font-weight:700;margin-bottom:3px;opacity:.8}
+.me .bub{background:var(--accent);color:#fff;border-bottom-left-radius:4px}
+.them .bub{background:var(--accent2);border-bottom-right-radius:4px}
+.tick{font-size:11px;margin-top:2px;color:var(--sub)}
+.me .tick{text-align:left;color:rgba(255,255,255,.6)}
+.dots-btn{background:none;border:none;color:var(--sub);font-size:18px;cursor:pointer;padding:2px 6px;width:auto;margin:0;opacity:0;transition:opacity .2s}
+.mwrap:hover .dots-btn{opacity:1}
+.dots-btn:hover{color:var(--ink)}
+.ctx-menu{position:fixed;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.15);z-index:100;min-width:160px;overflow:hidden}
+.ctx-item{padding:12px 16px;cursor:pointer;font-size:14px;display:flex;align-items:center;gap:8px}
+.ctx-item:hover{background:var(--accent2)}
+.ctx-item.danger{color:var(--err)}
+.chatBar{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line);background:var(--card)}
+.chatBar input{margin:0;flex:1}.chatBar button{width:auto;padding:11px 16px}
+.back{background:none;color:var(--accent);width:auto;padding:4px 0;font-weight:700;margin-bottom:6px}
+.sec{font-size:11px;color:var(--sub);margin:12px 0 3px;font-weight:700;letter-spacing:.5px;text-transform:uppercase}
+hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+.gbox{background:var(--accent2);border-radius:10px;padding:10px 12px;margin:4px 0;display:flex;justify-content:space-between;align-items:center}
+.gbox-info{flex:1}
+.gbox button{width:auto;padding:6px 11px;font-size:12px;margin:0 0 0 4px}
+.rbox{background:var(--accent2);border-radius:11px;padding:11px;margin:5px 0}
+.rbox .rn{font-weight:700;margin-bottom:6px;font-size:14px}
+.rbtns{display:flex;gap:6px}.rbtns button{padding:8px 12px;font-size:13px;margin:0}
+.chat-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.chat-header h2{margin:0}
+.settings-btn{width:auto;padding:7px 12px;font-size:13px;margin:0}
+</style>
+</head><body>
+
+<div class="center" id="auth">
+  <h1>👨‍👩‍👧‍👦 دردشتنا</h1>
+  <div id="pg-welcome" class="card">
+    <h2>أهلًا بك</h2><p>اختر إنشاء حساب أو الدخول.</p>
+    <div class="row">
+      <button onclick="pg('signup')">إنشاء حساب</button>
+      <button class="alt" onclick="pg('login')">دخول</button>
+    </div>
+    <div class="msg" id="m-boot"></div>
+  </div>
+  <div id="pg-signup" class="card hidden">
+    <h2>حساب جديد</h2>
+    <label>اسم المستخدم</label><input id="i-nu" maxlength="24" placeholder="مثال: noura">
+    <label>كلمة المرور (٨ خانات أو أكثر)</label><input id="i-np" type="password">
+    <button onclick="doSignup()">إنشاء</button>
+    <button class="alt" onclick="pg('welcome')">رجوع</button>
+    <div class="msg" id="m-signup"></div>
+  </div>
+  <div id="pg-login" class="card hidden">
+    <h2>دخول</h2>
+    <label>اسم المستخدم</label><input id="i-lu">
+    <label>كلمة المرور</label><input id="i-lp" type="password">
+    <button onclick="doLogin()">دخول</button>
+    <button class="alt" onclick="pg('welcome')">رجوع</button>
+    <div class="msg" id="m-login"></div>
+  </div>
+</div>
+
+<!-- Context Menu -->
+<div id="ctxMenu" class="ctx-menu hidden">
+  <div class="ctx-item" onclick="ctxCopy()">📋 نسخ الرسالة</div>
+  <div class="ctx-item danger" id="ctxDelete" onclick="ctxDeleteMsg()">🗑️ حذف الرسالة</div>
+</div>
+
+<div id="app">
+  <div id="scrim" onclick="side(false)"></div>
+  <aside id="sidebar">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <h2 style="margin:0">الملف الشخصي</h2>
+      <button class="alt sm" onclick="doLogout()">خروج</button>
+    </div>
+    <div class="sec">الاسم المعروض</div>
+    <input id="i-name"><button onclick="saveName()">حفظ</button>
+    <div class="msg" id="m-name"></div>
+    <div class="sec">تغيير كلمة المرور</div>
+    <input id="i-pw" type="password" placeholder="٨ خانات أو أكثر">
+    <button onclick="savePw()">تحديث</button>
+    <div class="msg" id="m-pw"></div>
+    <div class="sec">كود صداقتك</div>
+    <div style="display:flex;align-items:center;gap:8px;margin:4px 0">
+      <div class="code" id="mycode"></div>
+      <button class="sm alt" onclick="copyText(document.getElementById('mycode').textContent)">نسخ</button>
+    </div>
+    <hr>
+    <div class="sec">إضافة صديق</div>
+    <input id="i-fc" placeholder="كود الصداقة">
+    <button onclick="addFriend()">إضافة</button>
+    <div class="msg" id="m-friend"></div>
+    <hr>
+    <div class="sec">إنشاء مجموعة</div>
+    <input id="i-gname" placeholder="اسم المجموعة">
+    <button onclick="createGroup()">إنشاء</button>
+    <div class="sec">انضمام لمجموعة</div>
+    <input id="i-gcode" placeholder="كود المجموعة">
+    <button class="alt" onclick="reqJoin()">إرسال طلب انضمام</button>
+    <div class="msg" id="m-group"></div>
+    <div class="sec">مجموعاتك</div>
+    <div id="mygroups"></div>
+    <div class="sec" id="req-title" style="display:none">طلبات الانضمام ⬇️</div>
+    <div id="reqs"></div>
+  </aside>
+  <div id="main">
+    <div class="top">
+      <button id="menuBtn" onclick="side()">☰<span class="dot hidden" id="badge"></span></button>
+      <input id="srch" placeholder="ابحث..." oninput="renderList()">
+    </div>
+    <div id="listView"></div>
+    <div id="chatView" class="hidden">
+      <div class="chat-header">
+        <button class="back" onclick="closeChat()">→ رجوع</button>
+        <h2 id="chat-title"></h2>
+        <button class="alt settings-btn hidden" id="grpSettBtn" onclick="openGrpSettings()">⚙️ إعدادات</button>
+      </div>
+      <div id="msgs"></div>
+    </div>
+    <div id="grpSettings" class="hidden">
+      <button class="back" onclick="closeGrpSettings()">→ رجوع للمحادثة</button>
+      <h2 id="gs-title">إعدادات المجموعة</h2>
+      <div class="sec">تغيير اسم المجموعة</div>
+      <input id="gs-name" placeholder="الاسم الجديد">
+      <button onclick="saveGrpName()">حفظ الاسم</button>
+      <div class="msg" id="gs-msg"></div>
+      <div class="sec">كود المجموعة</div>
+      <div style="display:flex;align-items:center;gap:8px;margin:4px 0">
+        <div class="code" id="gs-code"></div>
+        <button class="sm alt" onclick="copyText(document.getElementById('gs-code').textContent)">نسخ الكود</button>
+      </div>
+      <div class="sec">الأعضاء</div>
+      <div id="gs-members"></div>
+      <hr>
+      <button class="bad" onclick="leaveGroup()">مغادرة المجموعة</button>
+    </div>
+    <div class="chatBar hidden" id="chatbar">
+      <input id="i-msg" placeholder="اكتب رسالة..." onkeydown="if(event.key==='Enter')send()">
+      <button onclick="send()">إرسال</button>
+    </div>
+  </div>
+</div>
+
+<script>
+var SURL='https://ssernjzfqktyeatnwvwa.supabase.co';
+var SKEY='sb_publishable_YD_REBJD6JwmfM0msnAEhQ_h9dUz4r2';
+var db,me,myFriends=[],myGroups=[],names={},activeChat=null,activeChatIsGroup=false,activeGroupId=null;
+var subs=[],msgSub=null,ctxMsg=null;
+
+function initDB(){
+  var s=document.createElement('script');
+  s.src='https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+  s.onerror=function(){
+    var s2=document.createElement('script');
+    s2.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+    s2.onload=function(){db=window.supabase.createClient(SURL,SKEY);boot()};
+    document.head.appendChild(s2);
+  };
+  s.onload=function(){db=window.supabase.createClient(SURL,SKEY);boot()};
+  document.head.appendChild(s);
+}
+
+function boot(){
+  var u=localStorage.getItem('fu');
+  if(u) enter(u);
+}
+
+function pg(id){
+  ['welcome','signup','login'].forEach(function(x){document.getElementById('pg-'+x).classList.add('hidden')});
+  document.getElementById('pg-'+id).classList.remove('hidden');
+}
+
+function side(f){
+  var sb=document.getElementById('sidebar'),sc=document.getElementById('scrim');
+  var o=f!==undefined?f:!sb.classList.contains('open');
+  sb.classList.toggle('open',o);sc.classList.toggle('on',o);
+}
+
+async function h(s){
+  var b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,'0')}).join('');
+}
+
+function gc(){return 'FAM-'+Math.random().toString(36).slice(2,7).toUpperCase()}
+function esc(s){return String(s||'').replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+function copyText(t){navigator.clipboard.writeText(t).catch(function(){});alert('تم النسخ: '+t)}
+
+async function doSignup(){
+  var u=document.getElementById('i-nu').value.trim(),p=document.getElementById('i-np').value,m=document.getElementById('m-signup');
+  m.className='msg';
+  if(!u||p.length<8){m.textContent='اسم مستخدم + كلمة مرور ٨ خانات على الأقل.';return}
+  var r=await db.from('accounts').select('user').eq('user',u).maybeSingle();
+  if(r.data){m.textContent='الاسم مستخدم بالفعل.';return}
+  var ins=await db.from('accounts').insert({user:u,name:u,pass:await h(p),code:gc(),date:new Date().toLocaleDateString('ar'),friends:[]});
+  if(ins.error){m.textContent='خطأ: '+ins.error.message;return}
+  localStorage.setItem('fu',u);enter(u);
+}
+
+async function doLogin(){
+  var u=document.getElementById('i-lu').value.trim(),p=document.getElementById('i-lp').value,m=document.getElementById('m-login');
+  m.className='msg';
+  var r=await db.from('accounts').select('*').eq('user',u).maybeSingle();
+  if(r.error){m.textContent='خطأ: '+r.error.message;return}
+  if(!r.data){m.textContent='لا يوجد حساب بهذا الاسم.';return}
+  if(r.data.pass!==await h(p)){m.textContent='كلمة المرور غير صحيحة.';return}
+  localStorage.setItem('fu',u);enter(u);
+}
+
+async function enter(u){
+  var r=await db.from('accounts').select('*').eq('user',u).maybeSingle();
+  if(!r.data){localStorage.removeItem('fu');return}
+  me=r.data;myFriends=me.friends||[];
+  document.getElementById('auth').style.display='none';
+  document.getElementById('app').classList.add('on');
+  document.getElementById('i-name').value=me.name||me.user;
+  document.getElementById('mycode').textContent=me.code;
+  await loadNames();await loadGroups();renderList();renderMyGroups();loadReqs();
+  startSubs(u);
+}
+
+function startSubs(u){
+  subs.forEach(function(c){db.removeChannel(c)});subs=[];
+  var c1=db.channel('acc_'+u).on('postgres_changes',{event:'UPDATE',schema:'public',table:'accounts',filter:'user=eq.'+u},function(p){
+    me=p.new;myFriends=p.new.friends||[];loadNames().then(renderList);
+  }).subscribe();
+  var c2=db.channel('grps_all').on('postgres_changes',{event:'*',schema:'public',table:'groups'},function(){
+    loadGroups().then(function(){renderList();renderMyGroups();loadReqs();});
+  }).subscribe();
+  var c3=db.channel('jreqs_all').on('postgres_changes',{event:'*',schema:'public',table:'join_requests'},function(){loadReqs()}).subscribe();
+  subs=[c1,c2,c3];
+}
+
+async function loadGroups(){
+  var r=await db.from('groups').select('*').contains('members',[me.user]);
+  myGroups=r.data||[];
+}
+
+async function loadNames(){
+  for(var i=0;i<myFriends.length;i++){
+    var c=myFriends[i];
+    if(names[c])continue;
+    var r=await db.from('accounts').select('name,user').eq('code',c).maybeSingle();
+    names[c]=r.data?(r.data.name||r.data.user):'صديق';
+  }
+}
+
+async function saveName(){
+  var v=document.getElementById('i-name').value.trim(),m=document.getElementById('m-name');
+  if(!v){m.textContent='أدخل اسمًا.';return}
+  await db.from('accounts').update({name:v}).eq('user',me.user);
+  me.name=v;m.className='msg ok';m.textContent='تم الحفظ!';
+}
+
+async function savePw(){
+  var v=document.getElementById('i-pw').value,m=document.getElementById('m-pw');
+  if(v.length<8){m.textContent='٨ خانات على الأقل.';return}
+  await db.from('accounts').update({pass:await h(v)}).eq('user',me.user);
+  document.getElementById('i-pw').value='';m.className='msg ok';m.textContent='تم!';
+}
+
+async function addFriend(){
+  var c=document.getElementById('i-fc').value.trim().toUpperCase(),m=document.getElementById('m-friend');
+  m.className='msg';
+  if(!c){m.textContent='أدخل كودًا.';return}
+  if(c===me.code){m.textContent='هذا كودك أنت.';return}
+  if(myFriends.includes(c)){m.textContent='مضاف بالفعل.';return}
+  var r=await db.from('accounts').select('user').eq('code',c).maybeSingle();
+  if(!r.data){m.textContent='لا يوجد مستخدم بهذا الكود.';return}
+  await db.from('accounts').update({friends:myFriends.concat([c])}).eq('user',me.user);
+  document.getElementById('i-fc').value='';m.className='msg ok';m.textContent='تمت الإضافة!';
+}
+
+async function createGroup(){
+  var name=document.getElementById('i-gname').value.trim(),m=document.getElementById('m-group');
+  m.className='msg';
+  if(!name){m.textContent='أدخل اسم المجموعة.';return}
+  await db.from('groups').insert({name:name,code:gc(),owner:me.user,members:[me.user]});
+  document.getElementById('i-gname').value='';m.className='msg ok';m.textContent='تم إنشاء المجموعة!';
+  await loadGroups();renderList();renderMyGroups();
+}
+
+async function reqJoin(){
+  var c=document.getElementById('i-gcode').value.trim().toUpperCase(),m=document.getElementById('m-group');
+  m.className='msg';
+  if(!c){m.textContent='أدخل كود المجموعة.';return}
+  var r=await db.from('groups').select('*').eq('code',c).maybeSingle();
+  if(!r.data){m.textContent='لا توجد مجموعة بهذا الكود.';return}
+  if(r.data.members.includes(me.user)){m.textContent='أنت عضو بالفعل.';return}
+  var ex=await db.from('join_requests').select('id').eq('group_id',r.data.id).eq('from_user',me.user).eq('status','pending').maybeSingle();
+  if(ex.data){m.textContent='طلبك قيد الانتظار.';return}
+  await db.from('join_requests').insert({group_id:r.data.id,from_user:me.user,status:'pending'});
+  document.getElementById('i-gcode').value='';m.className='msg ok';m.textContent='تم إرسال الطلب!';
+}
+
+async function loadReqs(){
+  var myIds=myGroups.filter(function(g){return g.owner===me.user}).map(function(g){return g.id});
+  var el=document.getElementById('reqs'),t=document.getElementById('req-title');
+  if(!myIds.length){el.innerHTML='';t.style.display='none';badge(0);return}
+  var r=await db.from('join_requests').select('*').in('group_id',myIds).eq('status','pending');
+  var list=r.data||[];
+  badge(list.length);t.style.display=list.length?'block':'none';
+  if(!list.length){el.innerHTML='';return}
+  var gmap={};myGroups.forEach(function(g){gmap[g.id]=g.name});
+  el.innerHTML=list.map(function(req){
+    return '<div class="rbox"><div class="rn">'+esc(req.from_user)+' يريد الانضمام لـ "'+esc(gmap[req.group_id]||'مجموعة')+'"</div><div class="rbtns"><button class="ok" onclick="handleReq('+req.id+','+req.group_id+',\''+esc(req.from_user)+'\',\'accept\')">قبول ✓</button><button class="bad" onclick="handleReq('+req.id+','+req.group_id+',\''+esc(req.from_user)+'\',\'reject\')">رفض ✗</button></div></div>';
+  }).join('');
+}
+
+async function handleReq(id,gid,user,action){
+  await db.from('join_requests').update({status:action==='accept'?'accepted':'rejected'}).eq('id',id);
+  if(action==='accept'){
+    var r=await db.from('groups').select('members').eq('id',gid).maybeSingle();
+    if(r.data)await db.from('groups').update({members:r.data.members.concat([user])}).eq('id',gid);
+  }
+  await loadReqs();
+}
+
+function badge(n){var b=document.getElementById('badge');b.textContent=n;b.classList.toggle('hidden',n===0)}
+
+function renderMyGroups(){
+  var el=document.getElementById('mygroups');
+  if(!myGroups.length){el.innerHTML='<p style="font-size:13px;color:var(--sub)">لا يوجد مجموعات.</p>';return}
+  el.innerHTML=myGroups.map(function(g){
+    return '<div class="gbox"><div class="gbox-info"><div style="font-weight:700;font-size:14px">'+esc(g.name)+'</div><div class="code" style="font-size:13px;letter-spacing:1px">'+g.code+'</div></div><button class="sm alt" onclick="copyText(\''+g.code+'\')">نسخ</button></div>';
+  }).join('');
+}
+
+function renderList(){
+  var q=(document.getElementById('srch').value||'').trim().toLowerCase();
+  var items=myFriends.map(function(c){return{type:'friend',id:c,name:names[c]||'صديق'}})
+    .concat(myGroups.map(function(g){return{type:'group',id:g.id,name:g.name}}))
+    .filter(function(it){return!q||it.name.toLowerCase().includes(q)});
+  var el=document.getElementById('listView');
+  if(!items.length){el.innerHTML='<p style="padding:16px 6px;color:var(--sub)">لا يوجد نتائج. أضف صديقًا أو انضم لمجموعة.</p>';return}
+  el.innerHTML=items.map(function(it){
+    var fn=it.type==='friend'?'openChat(\''+it.id+'\')':'openGroup('+it.id+')';
+    return '<div class="item" onclick="'+fn+'"><div class="av">'+esc(it.name[0]||'?')+'</div><div><div class="iname">'+esc(it.name)+'</div><div class="isub">'+(it.type==='friend'?'محادثة خاصة':'مجموعة')+'</div></div></div>';
+  }).join('');
+}
+
+function cid(a,b){return[a,b].sort().join('_')}
+
+function openChat(code){
+  activeChat=cid(me.code,code);activeChatIsGroup=false;activeGroupId=null;
+  document.getElementById('chat-title').textContent=names[code]||'صديق';
+  document.getElementById('grpSettBtn').classList.add('hidden');
+  showChatView();listenMsgs();
+}
+
+function openGroup(id){
+  activeChat='group_'+id;activeChatIsGroup=true;activeGroupId=id;
+  var g=myGroups.find(function(x){return x.id==id});
+  document.getElementById('chat-title').textContent=g?g.name:'مجموعة';
+  var isOwner=g&&g.owner===me.user;
+  document.getElementById('grpSettBtn').classList.toggle('hidden',!isOwner);
+  showChatView();listenMsgs();
+}
+
+function showChatView(){
+  document.getElementById('listView').classList.add('hidden');
+  document.getElementById('grpSettings').classList.add('hidden');
+  document.getElementById('chatView').classList.remove('hidden');
+  document.getElementById('chatbar').classList.remove('hidden');
+  side(false);loadMsgs();
+}
+
+async function loadMsgs(){
+  var r=await db.from('messages').select('*').eq('chat_id',activeChat).order('created_at');
+  renderMsgs(r.data||[]);
+}
+
+function renderMsgs(list){
+  var el=document.getElementById('msgs');
+  el.innerHTML=list.map(function(x){return msgHTML(x)}).join('');
+  el.scrollTop=el.scrollHeight;
+}
+
+function msgHTML(x){
+  var mine=x.from_user===me.user;
+  var cls=mine?'me':'them';
+  var sender=activeChatIsGroup&&!mine?'<small class="sender">'+esc(names[x.from_user]||x.from_user)+'</small>':'';
+  var ticks=mine?'<div class="tick">'+(x.delivered?'✓✓':'✓')+'</div>':'';
+  var del=mine||activeChatIsGroup&&isGroupOwner()?'data-candelete="1"':'';
+  return '<div class="mwrap '+cls+'" data-id="'+x.id+'" data-text="'+esc(x.text)+'" '+del+'>'
+    +'<div class="bub">'+sender+esc(x.text)+'</div>'
+    +'<button class="dots-btn" onclick="showCtx(event,this.closest(\'.mwrap\'))">⋯</button>'
+    +ticks
+    +'</div>';
+}
+
+function isGroupOwner(){
+  if(!activeGroupId)return false;
+  var g=myGroups.find(function(x){return x.id==activeGroupId});
+  return g&&g.owner===me.user;
+}
+
+function listenMsgs(){
+  if(msgSub)db.removeChannel(msgSub);
+  msgSub=db.channel('msgs_'+activeChat).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'chat_id=eq.'+activeChat},function(p){
+    var el=document.getElementById('msgs');
+    var d=document.createElement('div');
+    d.innerHTML=msgHTML(p.new);
+    el.appendChild(d.firstChild);
+    el.scrollTop=el.scrollHeight;
+    if(!activeChatIsGroup)markDelivered(p.new.id);
+  }).on('postgres_changes',{event:'DELETE',schema:'public',table:'messages',filter:'chat_id=eq.'+activeChat},function(p){
+    var el=document.querySelector('.mwrap[data-id="'+p.old.id+'"]');
+    if(el)el.remove();
+  }).subscribe();
+}
+
+async function markDelivered(id){
+  await db.from('messages').update({delivered:true}).eq('id',id);
+}
+
+async function send(){
+  var el=document.getElementById('i-msg'),v=el.value.trim();
+  if(!v||!activeChat)return;el.value='';
+  await db.from('messages').insert({chat_id:activeChat,from_user:me.user,text:v,delivered:false});
+}
+
+function closeChat(){
+  document.getElementById('chatView').classList.add('hidden');
+  document.getElementById('chatbar').classList.add('hidden');
+  document.getElementById('listView').classList.remove('hidden');
+  if(msgSub)db.removeChannel(msgSub);msgSub=null;activeChat=null;activeGroupId=null;
+}
+
+// Context menu
+function showCtx(e,wrap){
+  e.stopPropagation();
+  ctxMsg=wrap;
+  var menu=document.getElementById('ctxMenu');
+  var delBtn=document.getElementById('ctxDelete');
+  delBtn.classList.toggle('hidden',!wrap.dataset.candelete);
+  menu.classList.remove('hidden');
+  menu.style.top=(e.clientY+4)+'px';
+  menu.style.left=Math.min(e.clientX,window.innerWidth-170)+'px';
+}
+
+document.addEventListener('click',function(){document.getElementById('ctxMenu').classList.add('hidden')});
+
+function ctxCopy(){
+  if(ctxMsg)copyText(ctxMsg.dataset.text);
+}
+
+async function ctxDeleteMsg(){
+  if(!ctxMsg)return;
+  var id=ctxMsg.dataset.id;
+  await db.from('messages').delete().eq('id',id);
+  ctxMsg.remove();ctxMsg=null;
+}
+
+// Group settings
+function openGrpSettings(){
+  var g=myGroups.find(function(x){return x.id==activeGroupId});
+  if(!g)return;
+  document.getElementById('gs-title').textContent='إعدادات: '+g.name;
+  document.getElementById('gs-name').value=g.name;
+  document.getElementById('gs-code').textContent=g.code;
+  document.getElementById('gs-members').innerHTML=g.members.map(function(m2){
+    return '<div style="padding:8px 4px;border-bottom:1px solid var(--line)">'+(names[m2]||m2)+(m2===g.owner?' 👑':'')+'</div>';
+  }).join('');
+  document.getElementById('chatView').classList.add('hidden');
+  document.getElementById('grpSettings').classList.remove('hidden');
+}
+
+function closeGrpSettings(){
+  document.getElementById('grpSettings').classList.add('hidden');
+  document.getElementById('chatView').classList.remove('hidden');
+}
+
+async function saveGrpName(){
+  var v=document.getElementById('gs-name').value.trim(),m=document.getElementById('gs-msg');
+  if(!v){m.textContent='أدخل اسمًا.';return}
+  await db.from('groups').update({name:v}).eq('id',activeGroupId);
+  document.getElementById('chat-title').textContent=v;
+  document.getElementById('gs-title').textContent='إعدادات: '+v;
+  m.className='msg ok';m.textContent='تم تغيير الاسم!';
+  await loadGroups();renderList();renderMyGroups();
+}
+
+async function leaveGroup(){
+  if(!confirm('هل تريد مغادرة المجموعة؟'))return;
+  var g=myGroups.find(function(x){return x.id==activeGroupId});
+  if(!g)return;
+  var newMembers=g.members.filter(function(m2){return m2!==me.user});
+  await db.from('groups').update({members:newMembers}).eq('id',activeGroupId);
+  closeChat();
+  document.getElementById('grpSettings').classList.add('hidden');
+  document.getElementById('listView').classList.remove('hidden');
+  await loadGroups();renderList();renderMyGroups();
+}
+
+function doLogout(){
+  localStorage.removeItem('fu');
+  subs.forEach(function(c){db.removeChannel(c)});subs=[];
+  if(msgSub)db.removeChannel(msgSub);msgSub=null;
+  me=null;myFriends=[];myGroups=[];names={};
+  document.getElementById('app').classList.remove('on');
+  document.getElementById('auth').style.display='block';
+  pg('welcome');
+}
+
+initDB();
+</script>
+</body></html>
