@@ -2268,7 +2268,8 @@ async function createTempGroup(){
 
 async function startInstantCallRoom(){
   if(isGuestMode||!me)return;
-  /* If host already has an active CALL- room that hasn't been ended yet, reopen it directly */
+  await loadGroups();
+  /* If host already has an active CALL- room that hasn't been ended yet, reopen it directly with all its messages */
   for(var i=0;i<myGroups.length;i++){
     if(myGroups[i].code&&myGroups[i].code.startsWith('CALL-')&&myGroups[i].owner===me.user){
       openGroup(myGroups[i].id);
@@ -2513,7 +2514,7 @@ async function purgeExpiredGroup(gid){
 window.addEventListener('pagehide',function(){
   if(isGuestMode||!me||!activeIsGroup||!activeGrpId)return;
   var g=myGroups.find(function(x){return x.id==activeGrpId});
-  if(g&&g.is_temp&&g.owner===me.user&&g.delete_on_leave){
+  if(g&&g.is_temp&&!(g.code&&g.code.startsWith('CALL-'))&&g.owner===me.user&&g.delete_on_leave){
     var hdrs={'apikey':SKEY,'Authorization':'Bearer '+SKEY};
     try{
       fetch(SURL+'/rest/v1/messages?chat_id=eq.group_'+g.id,{method:'DELETE',headers:hdrs,keepalive:true});
@@ -3596,10 +3597,11 @@ function renderChatSidebar(){
     :'';
 
   var showCallSb=(!q||'اتصال'.includes(q)||'مكالمة'.includes(q)||'رابط'.includes(q));
-  var hasActiveCallSb=myGroups.some(function(g){return g.code&&g.code.startsWith('CALL-')&&g.owner===me.user});
+  var activeCallGrp=myGroups.find(function(g){return g.code&&g.code.startsWith('CALL-')&&g.owner===me.user});
+  var isCallActiveChat=!!(activeIsGroup&&activeCallGrp&&activeGrpId==activeCallGrp.id);
   var callItemHtml=showCallSb
-    ?('<div class="tg-item" onclick="startInstantCallRoom()">'
-      +'<div class="av-wrap"><img src="'+CALL_AVATAR+'">'+(hasActiveCallSb?'<span class="av-dot"></span>':'')+'</div>'
+    ?('<div class="tg-item'+(isCallActiveChat?' active':'')+'" onclick="startInstantCallRoom()">'
+      +'<div class="av-wrap"><img src="'+CALL_AVATAR+'">'+(activeCallGrp?'<span class="av-dot"></span>':'')+'</div>'
       +'<div class="f-info">'
       +'<div class="f-name">اتصال</div>'
       +'</div>'
