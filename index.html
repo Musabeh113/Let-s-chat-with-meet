@@ -5162,3 +5162,14 @@ initDB();
 </script>
 
 </body></html>
+<button type="button" class="m-btn tonal full" onclick="openRoblox()">
+  <span>
+     فتح روبلوكس</span>
+</button>function openRoblox() {
+  var w = window.open('https://www.roblox.com/', '_blank');
+  if (w) {
+    try { w.opener = null; } catch (e) {}
+  } else {
+    toast('المتصفح منع فتح النافذة، يرجى السماح بالنوافذ المنبثقة.', 'err');
+  }
+}
