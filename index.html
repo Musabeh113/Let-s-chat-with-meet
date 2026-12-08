@@ -2775,12 +2775,12 @@ async function doInstall(){
   }else if(isIOS()&&!isStandalone())showIosInstallHelp();
   else uiAlert('التثبيت','من قائمة المتصفح (⋮) اختر (تثبيت التطبيق) أو (إضافة إلى الشاشة الرئيسية).','download');
 }
-
 function openDuck(){
   toggleMyProfile(false);
-  var box=$('innerWebBox'),frm=$('innerWebFrame');
-  if(!frm.getAttribute('src'))frm.src='https://html.duckduckgo.com/html/';
-  box.classList.add('on');
+  var w=window.open('https://www.google.com/','_blank');
+  if(w){try{w.opener=null}catch(e){}}
+  else toast('المتصفح منع فتح النافذة، اسمح بالنوافذ المنبثقة وجرّب مرة ثانية.','err');
+}
 }
 async function askReturnFromWeb(){
   var ok=await uiConfirm('هل تود الرجوع؟','تبي ترجع لتطبيق Our chat؟','نعم',false,'back');
