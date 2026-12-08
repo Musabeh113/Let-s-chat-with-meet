@@ -725,28 +725,15 @@ details.edit-box[open] summary::after{content:'−'}
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
 }
 
-/* ===== زر التصفح (DuckDuckGo) ===== */
-.logout-row{display:flex;align-items:center;gap:10px}
-.logout-row .m-btn{flex:1}
-.web-dot{
-  width:40px;height:40px;flex:0 0 auto;border-radius:50%;padding:0;cursor:pointer;
-  border:1px solid rgba(134,178,255,.45);
-  background:radial-gradient(circle at 32% 30%,rgba(134,178,255,.45),rgba(134,178,255,.05));
-  position:relative;
+.inner-web-box.on{display:flex;animation:fadeIn .18s ease-out}
+.inner-web-box iframe{width:100%;height:100%;border:0;flex:1;background:#fff}
+.web-dot.floating-ret{
+  position:fixed;bottom:22px;left:22px;z-index:660;
+  width:46px;height:46px;
+  background:var(--surface);
+  box-shadow:0 6px 20px rgba(0,0,0,.35);
 }
-.web-dot::before{
-  content:"";position:absolute;inset:0;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2386b2ff' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18M12 3c2.5 3 2.5 15 0 18M12 3c-2.5 3-2.5 15 0 18'/%3E%3C/svg%3E") center/55% no-repeat;
-}
-.web-dot::after{
-  content:"";position:absolute;inset:0;border-radius:50%;
-  animation:webPulse 2s infinite;
-}
-@keyframes webPulse{
-  0%{box-shadow:0 0 0 0 rgba(134,178,255,.55)}
-  70%{box-shadow:0 0 0 12px rgba(134,178,255,0)}
-  100%{box-shadow:0 0 0 0 rgba(134,178,255,0)}
-}
+
 </style>
 </head>
 <body>
@@ -765,9 +752,9 @@ details.edit-box[open] summary::after{content:'−'}
 <div id="splash" class="splash" role="status">
   <div class="star-mark" aria-hidden="true"><i></i><i></i><b><span></span><span></span><span></span></b></div>
   <div class="wordmark">Our chat</div>
-  <div class="splash-msg" id="splashMsg">لحظة، نجهّز لك محادثاتك…</div>
-  <button type="button" class="m-btn hidden" id="splashRetry" onclick="retryBoot()">حاول مرة ثانية</button>
-  <button type="button" class="m-btn ghost sm hidden" id="splashLogout" onclick="forgetSessionAndShowAuth()">الدخول بحساب ثاني</button>
+  <div class="splash-msg" id="splashMsg">جارٍ تجهيز محادثاتك…</div>
+  <button type="button" class="m-btn hidden" id="splashRetry" onclick="retryBoot()">إعادة المحاولة</button>
+  <button type="button" class="m-btn ghost sm hidden" id="splashLogout" onclick="forgetSessionAndShowAuth()">الدخول بحساب آخر</button>
 </div>
 
 <!-- Guest waiting room -->
@@ -790,11 +777,11 @@ details.edit-box[open] summary::after{content:'−'}
     <div class="welcome-hero">
       <div class="star-mark" aria-hidden="true"><i></i><i></i><b><span></span><span></span><span></span></b></div>
       <h1 class="wordmark" style="font-size:36px;margin:0 0 6px">Our chat</h1>
-      <p>أهلك كلهم في مكان واحد: رسائل، رسائل صوتية، ومكالمات صوت وفيديو.</p>
+      <p>جميع أفراد العائلة في مكان واحد: رسائل نصية وصوتية ومكالمات صوتية ومرئية.</p>
     </div>
-    <button type="button" class="m-btn lg full" onclick="pg('signup')"><i data-ic="personAdd"></i><span>أول مرة؟ أنشئ حسابك</span></button>
-    <button type="button" class="m-btn tonal lg full" onclick="pg('login')"><i data-ic="login"></i><span>عندي حساب، سجّل دخولي</span></button>
-    <div class="privacy-note"><i data-ic="shield" data-c="svg-ic-sm"></i><span>ما أحد يقدر يضيفك إلا إذا عطيته كودك العائلي الخاص.</span></div>
+    <button type="button" class="m-btn lg full" onclick="pg('signup')"><i data-ic="personAdd"></i><span>مستخدم جديد؟ أنشئ حسابك</span></button>
+    <button type="button" class="m-btn tonal lg full" onclick="pg('login')"><i data-ic="login"></i><span>لدي حساب، تسجيل الدخول</span></button>
+    <div class="privacy-note"><i data-ic="shield" data-c="svg-ic-sm"></i><span>لا يمكن لأحد إضافتك إلا إذا شاركته رمزك الخاص.</span></div>
   </div>
 
   <form id="pg-signup" class="auth-card hidden" onsubmit="event.preventDefault();doSignup(document.getElementById('btnSignup'))" novalidate>
@@ -974,7 +961,6 @@ details.edit-box[open] summary::after{content:'−'}
     <button type="button" class="m-btn tonal full" style="margin-top:14px" onclick="openHelp()"><i data-ic="help" data-c="svg-ic-sm"></i><span>المساعدة والأسئلة الشائعة</span></button>
     <div class="logout-row">
       <button type="button" class="m-btn danger-soft full" onclick="doLogout()"><i data-ic="logout" data-c="svg-ic-sm"></i><span>تسجيل الخروج</span></button>
-      <button type="button" class="web-dot" onclick="openDuck()" aria-label="تصفح الإنترنت"></button>
     </div>
   </div>
 </div>
@@ -983,14 +969,21 @@ details.edit-box[open] summary::after{content:'−'}
   <div class="modal-card" role="dialog" aria-modal="true" aria-label="إضافة شخص">
     <div class="modal-hdr"><h3>إضافة شخص من أهلك</h3><button type="button" class="m-icon-btn x-btn" onclick="closeAddFriendModal()" aria-label="إغلاق"><i data-ic="close"></i></button></div>
     <div class="qr-tabs" role="tablist">
-      <button type="button" class="qr-tab-btn active" id="af-tab-code" onclick="switchAddFriendMode('code')">اكتب كوده</button>
-      <button type="button" class="qr-tab-btn" id="af-tab-qr" onclick="switchAddFriendMode('qr')">صوّر مربع QR</button>
+      <button type="button" class="qr-tab-btn active" id="af-tab-code" onclick="switchAddFriendMode('code')">بالكود</button>
+      <button type="button" class="qr-tab-btn" id="af-tab-email" onclick="switchAddFriendMode('email')">بالإيميل</button>
+      <button type="button" class="qr-tab-btn" id="af-tab-qr" onclick="switchAddFriendMode('qr')">رمز QR</button>
     </div>
     <form id="af-mode-code" onsubmit="event.preventDefault();addFriend()">
       <label for="i-fc">كود الشخص</label>
       <input id="i-fc" placeholder="FAM-XXXXX" dir="ltr" autocapitalize="characters" autocomplete="off" spellcheck="false" style="text-align:center;font-weight:700;font-size:20px;letter-spacing:2px">
-      <div class="field-hint">اطلب من قريبك يفتح (حسابي) وينسخ كوده ويرسله لك، والصقه هنا.</div>
-      <button type="submit" class="m-btn lg full" id="btnAddFriend"><i data-ic="personAdd"></i><span>أضفه الحين</span></button>
+      <div class="field-hint">اطلب من الشخص فتح حسابه ونسخ الكود الخاص به، ثم الصقه هنا.</div>
+      <button type="submit" class="m-btn lg full" id="btnAddFriend"><i data-ic="personAdd"></i><span>إضافة</span></button>
+    </form>
+    <form id="af-mode-email" class="hidden" onsubmit="event.preventDefault();addFriendByEmail()">
+      <label for="i-fe-add">البريد الإلكتروني للشخص</label>
+      <input id="i-fe-add" type="email" dir="ltr" placeholder="name@example.com" autocomplete="email" inputmode="email" style="text-align:center;font-size:17px">
+      <div class="field-hint">يجب أن يكون لديك بريد إلكتروني محفوظ في حسابك، وأن يكون الشخص قد أضاف بريده الإلكتروني في حسابه أيضاً.</div>
+      <button type="submit" class="m-btn lg full" id="btnAddFriendEmail"><i data-ic="mail"></i><span>إضافة بالإيميل</span></button>
     </form>
     <div id="af-mode-qr" class="hidden" style="text-align:center">
       <div class="qr-cam-box hidden" id="qrCamWrap"><video id="qrVideo" playsinline muted></video><div class="qr-scan-frame"></div></div>
@@ -1763,13 +1756,13 @@ function initDB(){
 }
 function bootFail(){
   var d=document.documentElement;d.classList.remove('is-join');d.classList.add('has-session');
-  $('splashMsg').textContent='ما قدرنا نفتح التطبيق. تأكد إن الإنترنت شغال واضغط (حاول مرة ثانية).';
+  $('splashMsg').textContent='ما قدرنا نفتح التطبيق. تأكد إن الإنترنت شغال واضغط (إعادة المحاولة).';
   $('splashRetry').classList.remove('hidden');
   bootRetryFn=function(){location.reload()};
 }
 function retryBoot(){
   $('splashRetry').classList.add('hidden');$('splashLogout').classList.add('hidden');
-  $('splashMsg').textContent='لحظة، نحاول مرة ثانية…';
+  $('splashMsg').textContent='لحظة، نإعادة المحاولة…';
   if(bootRetryFn)bootRetryFn();
 }
 function forgetSessionAndShowAuth(){lsDel('fu');showAuth()}
@@ -2006,7 +1999,7 @@ async function doResetPassword(btn){
 async function enter(u){
   var r;
   try{r=await db.from('accounts').select('*').eq('user',u).maybeSingle()}catch(e){r={error:e}}
-  if(r.error){showSplashError('ما قدرنا نتصل بالإنترنت. تأكد من الشبكة واضغط (حاول مرة ثانية).',function(){enter(u)});return}
+  if(r.error){showSplashError('ما قدرنا نتصل بالإنترنت. تأكد من الشبكة واضغط (إعادة المحاولة).',function(){enter(u)});return}
   if(!r.data){lsDel('fu');showAuth();toast('ما لقينا حسابك، سجّل دخولك مرة ثانية.','err');return}
   me=r.data;myFriends=me.friends||[];
   lsSet('last_user',me.user);
@@ -2761,11 +2754,6 @@ async function doInstall(){
   else uiAlert('التثبيت','من قائمة المتصفح (⋮) اختر (تثبيت التطبيق) أو (إضافة إلى الشاشة الرئيسية).','download');
 }
 
-function openDuck(){
-  var w=window.open('https://www.google.com/','_blank');
-  if(w){try{w.opener=null}catch(e){}}
-  else toast('المتصفح منع فتح النافذة، اسمح بالنوافذ المنبثقة وجرّب مرة ثانية.','err');
-}
 
 /* ---------- Logout ---------- */
 async function doLogout(){
@@ -3074,7 +3062,7 @@ async function loadMsgs(opts){
   try{r=await db.from('messages').select('*').eq('chat_id',curChat).order('created_at',{ascending:false}).limit(PAGE)}catch(e){r={error:e}}
   if(curChat!==activeChat||seq!==loadSeq)return;
   if(r.error){
-    if(!opts.soft)$('msgs').innerHTML='<div class="msgs-err">ما قدرنا نجيب الرسائل.<br><button type="button" class="m-btn tonal sm" style="margin-top:10px" onclick="loadMsgs()">حاول مرة ثانية</button></div>';
+    if(!opts.soft)$('msgs').innerHTML='<div class="msgs-err">ما قدرنا نجيب الرسائل.<br><button type="button" class="m-btn tonal sm" style="margin-top:10px" onclick="loadMsgs()">إعادة المحاولة</button></div>';
     return;
   }
   var data=r.data||[],rows=data.slice().reverse();
@@ -3700,12 +3688,61 @@ function openAddFriendModal(mode){
 function closeAddFriendModal(){hideModal('addFriendModal')}
 modalHooks.addFriendModal=function(){stopQrScanner()};
 function switchAddFriendMode(mode){
-  var isQr=(mode==='qr');
+  var isQr=(mode==='qr'),isEmail=(mode==='email');
   $('af-tab-qr').classList.toggle('active',isQr);
-  $('af-tab-code').classList.toggle('active',!isQr);
+  $('af-tab-email').classList.toggle('active',isEmail);
+  $('af-tab-code').classList.toggle('active',!isQr&&!isEmail);
   $('af-mode-qr').classList.toggle('hidden',!isQr);
-  $('af-mode-code').classList.toggle('hidden',isQr);
+  $('af-mode-email').classList.toggle('hidden',!isEmail);
+  $('af-mode-code').classList.toggle('hidden',isQr||isEmail);
   if(!isQr)stopQrScanner();
+}
+async function addFriendByEmail(){
+  var em=($('i-fe-add').value||'').trim().toLowerCase(),m=$('m-friend'),btn=$('btnAddFriendEmail');
+  m.className='msg';m.textContent='';
+  if(!me)return;
+  var myEmail=(me.email||'').trim().toLowerCase();
+  if(!myEmail||!/^\S+@\S+\.\S+$/.test(myEmail)){
+    m.textContent='يجب أولاً حفظ بريدك الإلكتروني في إعدادات حسابك لتتمكن من الإضافة بالإيميل.';
+    return;
+  }
+  if(!em||!/^\S+@\S+\.\S+$/.test(em)){
+    m.textContent='يرجى إدخال بريد إلكتروني صحيح.';
+    return;
+  }
+  setBusy(btn,true,'جارٍ البحث…');
+  try{
+    var r=await db.from('accounts').select('*').eq('email',em).maybeSingle();
+    if(r.error){m.textContent='تعذر الاتصال بالشبكة، يرجى المحاولة مرة أخرى.';return}
+    if(!r.data||!(r.data.email||'').trim()){
+      m.textContent='لم يتم العثور على حساب بهذا البريد الإلكتروني أو لم يضف بريد إلكتروني في حسابه.';
+      return;
+    }
+    var targetAcc=r.data,c=targetAcc.code;
+    if(!c){m.textContent='هذا الحساب لا يملك رمزاً تعريفياً.';return}
+    if(c===me.code){m.textContent='هذا هو بريدك الإلكتروني الخاص.';return}
+    if(myFriends.indexOf(c)>=0){
+      m.className='msg ok';m.textContent='هذا الشخص مضاف مسبقاً في قائمتك.';
+      setTimeout(function(){closeAddFriendModal();openChat(c)},700);
+      return;
+    }
+    var nf=myFriends.concat([c]);
+    recentSelfAdds[c]=Date.now();
+    myFriends=nf;
+    var u1=await db.from('accounts').update({friends:nf}).eq('user',me.user);
+    if(u1.error){myFriends=myFriends.filter(function(x){return x!==c});m.textContent='تعذر إتمام الإضافة، يرجى المحاولة مرة أخرى.';return}
+    var tf=targetAcc.friends||[];
+    if(tf.indexOf(me.code)<0)await db.from('accounts').update({friends:tf.concat([me.code])}).eq('user',targetAcc.user);
+    rememberAccount(targetAcc);
+    $('i-fe-add').value='';
+    var nm=targetAcc.name||targetAcc.user;
+    m.className='msg ok';m.textContent='تمت إضافة '+nm+' بنجاح.';
+    await loadNames();await loadChatMeta();refreshAllViews();
+    setTimeout(function(){
+      closeAddFriendModal();m.textContent='';
+      toast('تمت إضافة '+nm+' إلى قائمتك','ok',{action:'مراسلة',onAction:function(){openChat(c)}});
+    },700);
+  }finally{setBusy(btn,false)}
 }
 function extractFriendCode(raw){
   if(!raw)return '';
@@ -5123,4 +5160,5 @@ function showCallUI(status,incoming,peerCode){
 
 initDB();
 </script>
+
 </body></html>
