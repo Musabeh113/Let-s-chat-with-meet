@@ -1,0 +1,86 @@
+/* Our chat Service Worker — Network-First for App Shell + Push Notifications */
+var CACHE_NAME = 'ourchat-shell-2026-12-11-v5';
+var CORE_ASSETS = ['./', './index.html', './manifest.json', './secretary.js', './theme.js', './games.js'];
+
+self.addEventListener('install', function(event) {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(function(cache) {
+      return cache.addAll(CORE_ASSETS).catch(function() {});
+    })
+  );
+});
+
+self.addEventListener('activate', function(event) {
+  event.waitUntil(
+    caches.keys().then(function(keys) {
+      return Promise.all(
+        keys.filter(function(k) { return k !== CACHE_NAME; }).map(function(k) { return caches.delete(k); })
+      );
+    }).then(function() {
+      return self.clients.claim();
+    })
+  );
+});
+
+self.addEventListener('message', function(event) {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+self.addEventListener('fetch', function(event) {
+  var req = event.request;
+  if (req.method !== 'GET') return;
+  var url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  /* Network-first so installed home-screen apps always get the newest version when online */
+  event.respondWith(
+    fetch(req, { cache: 'no-store' }).then(function(res) {
+      if (res && res.status === 200) {
+        var copy = res.clone();
+        caches.open(CACHE_NAME).then(function(cache) { cache.put(req, copy); });
+      }
+      return res;
+    }).catch(function() {
+      return caches.match(req, { ignoreSearch: true });
+    })
+  );
+});
+
+self.addEventListener('push', function(event) {
+  var data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (e) {}
+  var title = data.title || 'Our chat';
+  var body = data.body || 'لديك إشعار جديد';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: body,
+      tag: data.tag || 'ourchat-notif',
+      renotify: true,
+      data: data
+    })
+  );
+});
+
+self.addEventListener('notificationclick', function(event) {
+  event.notification.close();
+  var d = event.notification.data || {};
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(list) {
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i];
+        if ('focus' in c) {
+          c.focus();
+          if (d.caller_code) c.postMessage({ type: 'OPEN_CALL', callerCode: d.caller_code });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        var target = d.caller_code ? ('./?call_from=' + encodeURIComponent(d.caller_code)) : './';
+        return self.clients.openWindow(target);
+      }
+    })
+  );
+});
