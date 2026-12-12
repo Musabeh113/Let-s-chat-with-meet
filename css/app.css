@@ -776,3 +776,42 @@ details.edit-box[open] summary::after{content:'−'}
 .g-logo{flex:0 0 auto}
 .or-sep{display:flex;align-items:center;gap:12px;color:var(--sub);font-size:calc(14px*var(--fs));margin:10px 0}
 .or-sep::before,.or-sep::after{content:"";flex:1;height:1px;background:var(--line)}
+
+/* Stories: a picture on your profile picture for 24 hours */
+.av-wrap.has-story>img:not(.av-frame-img),.mp-av-wrap.has-story>img,.fm-av-wrap.has-story>img{outline:2.5px solid var(--accent);outline-offset:2px}
+.av-wrap.has-story.seen>img:not(.av-frame-img),.fm-av-wrap.has-story.seen>img{outline-color:var(--line)}
+.av-wrap.has-story{cursor:pointer}
+.stories-bar{display:flex;gap:6px;overflow-x:auto;padding:6px 4px 10px;margin:0 0 4px;border-bottom:1px solid var(--line);scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.stories-bar::-webkit-scrollbar{display:none}
+.st-item{position:relative;flex:0 0 auto;width:72px}
+.st-btn{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;background:none;border:0;padding:4px 0;color:var(--ink);cursor:pointer}
+.st-av{width:56px;height:56px}
+.st-av img{width:56px!important;height:56px!important}
+.st-name{font-size:calc(12.5px*var(--fs));max-width:70px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--sub)}
+.st-plus{position:absolute;top:44px;left:8px;width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--accent-ink);border:2.5px solid var(--surface);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.st-plus .svg-ic-sm{width:16px;height:16px}
+.st-hint{flex:1;min-width:160px;align-self:center;font-size:calc(13px*var(--fs));color:var(--sub);padding:0 6px;line-height:1.5}
+.story-viewer{position:fixed;inset:0;z-index:600;background:#000;color:#fff;display:none;flex-direction:column;user-select:none;-webkit-user-select:none}
+.story-viewer.on{display:flex;animation:fadeIn .18s}
+.sv-bars{display:flex;gap:4px;padding:10px 12px 0;padding-top:calc(10px + env(safe-area-inset-top));direction:ltr;flex-direction:row-reverse}
+.sv-bar{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.3);overflow:hidden}
+.sv-bar i{display:block;height:100%;background:#fff;width:0;float:right}
+.sv-hdr{display:flex;align-items:center;gap:10px;padding:10px 12px}
+.sv-av{width:38px;height:38px;border-radius:50%;object-fit:cover;background:#333}
+.sv-who{flex:1;min-width:0;display:flex;flex-direction:column}
+.sv-who b{font-size:calc(15px*var(--fs));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-who span{font-size:calc(12.5px*var(--fs));opacity:.75}
+.sv-x{background:rgba(255,255,255,.14)!important;color:#fff!important}
+.sv-stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;touch-action:none}
+.sv-stage img{max-width:100%;max-height:100%;object-fit:contain;pointer-events:none;-webkit-touch-callout:none}
+.sv-msg{position:absolute;inset:auto 0;text-align:center;opacity:.8}
+.sv-foot{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:10px 12px;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+.sv-chip{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:999px;padding:10px 16px;font:inherit;font-size:calc(14.5px*var(--fs));min-height:var(--tap);cursor:pointer}
+.sv-chip.danger{color:#ffb4ad}
+.story-viewer.paused .sv-hdr,.story-viewer.paused .sv-bars{opacity:.55}
+.sv-viewers{position:absolute;left:0;right:0;bottom:0;max-height:60%;overflow-y:auto;background:var(--surface);color:var(--ink);border-radius:22px 22px 0 0;padding:12px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:var(--shadow-2)}
+.sv-vh{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.sv-vrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.sv-vrow img{width:40px;height:40px;border-radius:50%;object-fit:cover}
+.sv-vn{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-vt{font-size:calc(12.5px*var(--fs));color:var(--sub)}
