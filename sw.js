@@ -1,6 +1,6 @@
 /* Our chat Service Worker — Network-First for App Shell + Push Notifications */
-var CACHE_NAME = 'ourchat-shell-2026-12-11-v5';
-var CORE_ASSETS = ['./', './index.html', './manifest.json', './secretary.js', './theme.js', './games.js'];
+var CACHE_NAME = 'ourchat-shell-2026-12-12-v6';
+var CORE_ASSETS = ['./', './index.html', './manifest.json', './secretary.js', './theme.js', './games.js', './icons/icon-192.png'];
 
 self.addEventListener('install', function(event) {
   self.skipWaiting();
@@ -59,6 +59,8 @@ self.addEventListener('push', function(event) {
       body: body,
       tag: data.tag || 'ourchat-notif',
       renotify: true,
+      icon: './icons/icon-192.png',
+      badge: './icons/badge-96.png',
       data: data
     })
   );
