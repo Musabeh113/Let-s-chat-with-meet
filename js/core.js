@@ -543,6 +543,16 @@ if('serviceWorker' in navigator){
   navigator.serviceWorker.addEventListener('message',function(ev){
     if(ev.data&&ev.data.type==='OPEN_CALL'&&ev.data.callerCode&&me&&!isGuestMode)openChat(ev.data.callerCode);
   });
+  /* Once the app is open on screen, clear our notifications from the phone's notification bar */
+  var clearTrayNotifs=function(){
+    try{
+      navigator.serviceWorker.getRegistration().then(function(r){
+        if(r&&r.getNotifications)return r.getNotifications().then(function(l){l.forEach(function(n){try{n.close()}catch(e){}})});
+      }).catch(function(){});
+    }catch(e){}
+  };
+  clearTrayNotifs();
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')clearTrayNotifs()});
 }
 (function(){
   try{
