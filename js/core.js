@@ -504,7 +504,7 @@ function setSoundPref(on){lsSet('ui_sound',on?'1':'0');if(on)playMsgSound()}
 /* =========================================================
    Boot
    ========================================================= */
-var APP_BUILD_VER='2026-12-12-v12';
+var APP_BUILD_VER='2026-12-12-v13';
 async function forceClearAppCachesAndReload(){
   try{
     if('caches' in window){
@@ -639,6 +639,9 @@ async function boot(){
   showAuth();
   if(oauthErr)toast('ما كمل الدخول بحساب Google. جرب مرة ثانية.','err');
 }
+/* Games a challenge link can start (name shown before games.js has loaded) */
+var CHALLENGE_GAMES={xo:'إكس أو',uno:'أونو',snakes:'السلم والثعبان',chess:'الشطرنج',blockblast:'بلوك بلاست',memory:'الذاكرة'};
+function challengeGameOf(params){var g=String(params.get('play')||'').toLowerCase();return CHALLENGE_GAMES[g]?g:''}
 /* Someone opened a friend's invite link without an account: say who invited them and lead with sign-up */
 var invitedByName='';
 function showInviteWelcome(params){
@@ -647,7 +650,14 @@ function showInviteWelcome(params){
   invitedByName=nm;
   var b=$('inviteBanner'),t=$('inviteBannerTxt');if(!b||!t)return;
   t.textContent='';
-  if(nm){var bb=document.createElement('b');bb.textContent=nm;t.appendChild(bb);t.insertBefore(document.createTextNode('دعوة من '),bb);t.appendChild(document.createTextNode(' للدردشة في Our chat. سجّل، وبتلقى المحادثة جاهزة.'))}
+  var game=challengeGameOf(params);
+  if(game){
+    var who=nm||'صاحبك';
+    var gb=document.createElement('b');gb.textContent=who;t.appendChild(gb);
+    t.insertBefore(document.createTextNode('تحدّاك '),gb);
+    t.appendChild(document.createTextNode(' في '+CHALLENGE_GAMES[game]+' 🎮 سجّل، وبتلعبون على طول.'));
+  }
+  else if(nm){var bb=document.createElement('b');bb.textContent=nm;t.appendChild(bb);t.insertBefore(document.createTextNode('دعوة من '),bb);t.appendChild(document.createTextNode(' للدردشة في Our chat. سجّل، وبتلقى المحادثة جاهزة.'))}
   else t.textContent='عندك دعوة للدردشة في Our chat. سجّل، وبتلقى المحادثة جاهزة.';
   b.classList.remove('hidden');
   var sb=$('welcomeSignupBtn');if(sb){var sp=sb.querySelector('span');if(sp)sp.textContent='أنشئ حسابك وابدأ'}

@@ -67,14 +67,31 @@ function handleStartupParams(){
   if(pendingJoinCode){var jc=pendingJoinCode;pendingJoinCode=null;handleJoinLinkAsMember(jc);return}
   if(cf){openChat(cf)}
   else if(addCode){
+    var fc=extractFriendCode(addCode),game=challengeGameOf(params);
     openChatAfterAdd=true;
     openAddFriendModal('code');
-    $('i-fc').value=extractFriendCode(addCode);
-    addFriend();
+    $('i-fc').value=fc;
+    Promise.resolve(addFriend()).then(function(){
+      if(game&&me&&fc!==me.code&&myFriends.indexOf(fc)>=0)setTimeout(function(){answerChallenge(fc,game)},1300);
+    });
     return true;
   }
 }
 var openChatAfterAdd=false;
+/* Opened a friend's challenge link: start that game with them (games.js loads a moment after the app) */
+async function answerChallenge(code,game,tries){
+  if(!me||!code)return;
+  if(typeof inviteFriendToGame!=='function'){
+    if((tries||0)<20)setTimeout(function(){answerChallenge(code,game,(tries||0)+1)},500);
+    return;
+  }
+  var nm=namesByCode[code]||'صاحبك';
+  var ok=await uiConfirm(nm+' تحدّاك في '+(CHALLENGE_GAMES[game]||'لعبة'),'تلعب معه الحين؟ بيوصله تنبيه إنك قبلت التحدي.','العب',false,'forum');
+  if(!ok)return;
+  selectedGameType=game;
+  openGamesModal();
+  inviteFriendToGame(code,{challenge:true});
+}
 function ensureReadBaseline(){var k='lr_base_'+me.user;if(!lsGet(k))lsSet(k,String(Date.now()))}
 function readBaseline(){return me?(parseInt(lsGet('lr_base_'+me.user)||'0',10)||0):0}
 function loadFriendEmojis(){
