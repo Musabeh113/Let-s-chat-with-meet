@@ -526,6 +526,16 @@ var gmInviteTimer = null;   /* stops an unanswered incoming game invite from rin
 var gmInviteOpen = null;    /* the invite whose dialog is on screen now */
 var activeGameSessionId = null;
 
+// يرجع كود أول خصم حقيقي (مو روبوت ومو أنا) من قائمة اللاعبين
+function gmOpponentFrom(list){
+  if(!Array.isArray(list)) return null;
+  for(var i = 0; i < list.length; i++){
+    var p = list[i];
+    if(p && !p.isBot && p.code && (!me || p.code !== me.code)) return p.code;
+  }
+  return null;
+}
+
 function gameTitleById(id){
   var g = STORE_GAMES_LIST.find(function(x){ return x.id === id; });
   return g ? g.title : 'إكس أو (X O)';
@@ -1311,7 +1321,7 @@ function checkXoGameEnd(){
   }else{
     var mySym = window._myXoSymbol || 'X';
     $('xoStatus').textContent = res.winner === mySym ? ('مبروك! فزت (' + mySym + ') 🎉') : ('فاز الخصم (' + res.winner + ')');
-    if(res.winner === mySym) recordStoreGameWin('xo', true);
+    if(res.winner === mySym) recordStoreGameWin('xo', true, xoFriendCode);
   }
 }
 
@@ -1726,7 +1736,7 @@ function executeSlTurn(playerIdx){
           : (iWon ? 'مبروك! وصلت إلى ١٠٠ وفزت 🎉' : ('وصل ' + (pObj ? pObj.name : 'الخصم') + ' إلى ١٠٠ وفاز!'));
         renderSlBoardState(winMsg);
         if(slMode === 'friend') slSendStateToFriends(winMsg, roll);
-        if(iWon && slMode === 'friend') recordStoreGameWin('snakes', true);
+        if(iWon && slMode === 'friend') recordStoreGameWin('snakes', true, gmOpponentFrom(slPlayers));
       }else{
         var nextTurn = (slMode === 'solo') ? 0 : ((roll === 6) ? playerIdx : ((playerIdx + 1) % slPlayers.length));
         if(roll === 6 && slMode !== 'solo') msg += ' (دور إضافي!)';
@@ -1777,7 +1787,7 @@ function slHandleRemotePlayerLeft(leftCode, leftName){
   slOver = true;
   var winMsg = 'غادر ' + who + ' — مبروك! فزت بالانسحاب 🎉';
   renderSlBoardState(winMsg);
-  if(typeof recordStoreGameWin === 'function' && slMode === 'friend') recordStoreGameWin('snakes', true);
+  if(typeof recordStoreGameWin === 'function' && slMode === 'friend') recordStoreGameWin('snakes', true, gmOpponentFrom(slPlayers));
 }
 
 function exitSlGame(){
@@ -2242,7 +2252,7 @@ function unoCommitPlay(playerIdx, cardIdx, chosenColor){
     playUnoCardSound(2);
     renderUnoUI();
     if(unoMode === 'friend') unoSendStateToFriend(2);
-    if(playerIdx === unoMyIdx && unoMode === 'friend') recordStoreGameWin('uno', true);
+    if(playerIdx === unoMyIdx && unoMode === 'friend') recordStoreGameWin('uno', true, gmOpponentFrom(unoPlayers));
     return;
   }
 
@@ -2379,7 +2389,7 @@ function unoHandleRemotePlayerLeft(leftCode, leftName){
   unoPendingWildCardIdx = -1;
   renderUnoUI();
   if($('unoStatus')) $('unoStatus').textContent = 'غادر ' + who + ' — مبروك! فزت بالانسحاب 🎉';
-  if(typeof recordStoreGameWin === 'function' && unoMode === 'friend') recordStoreGameWin('uno', true);
+  if(typeof recordStoreGameWin === 'function' && unoMode === 'friend') recordStoreGameWin('uno', true, gmOpponentFrom(unoPlayers));
 }
 
 function exitUnoGame(){
@@ -2887,7 +2897,7 @@ function chCommitMove(mv){
     if(oppInChk){
       var iWon = (moverColor === chMyColor);
       $('chStatus').textContent = iWon ? 'كش مات! مبروك فزت 🎉' : (chMode === 'bot' ? 'كش مات! فاز الروبوت' : 'كش مات! فاز الخصم');
-      if(iWon && chMode === 'friend') recordStoreGameWin('chess', true);
+      if(iWon && chMode === 'friend') recordStoreGameWin('chess', true, chFriendCode);
     }else{
       $('chStatus').textContent = 'تعادل (لا توجد حركات متاحة)!';
     }
@@ -3525,7 +3535,7 @@ function bbFinishTwoMinChallenge(){
     ? ('انتهى الوقت! تعادل بـ ' + arDigits(bestVal) + ' نقطة 🤝')
     : (iWon ? ('انتهى الوقت! مبروك فزت بالمركز الأول (' + arDigits(bbScore) + ' نقطة) 🎉') : ('انتهى الوقت! فاز ' + (winnerObj ? winnerObj.name : 'الخصم') + ' (' + arDigits(bestVal) + ' نقطة)'));
   if($('bbStatus')) $('bbStatus').textContent = msg;
-  if(iWon && bbMode === 'friend') recordStoreGameWin('blockblast', true);
+  if(iWon && bbMode === 'friend') recordStoreGameWin('blockblast', true, gmOpponentFrom(bbPlayers));
   renderBlockBlastUI();
 }
 
@@ -4177,7 +4187,7 @@ function memFlipCard(idx, playerIdx){
         memOver = true;
         if(memTimerInt){ clearInterval(memTimerInt); memTimerInt = null; }
         var won = (memMode === 'friend') && (memScores[memMyIdx] > memScores[1 - memMyIdx]);
-        if(won) recordStoreGameWin('memory', true);
+        if(won) recordStoreGameWin('memory', true, gmOpponentFrom(memPlayers));
       }
 
       renderMemoryUI();

@@ -190,6 +190,7 @@ function refreshFriendModalUI(code){
 function openFriendModal(code){
   selectedProfileCode=code;
   refreshFriendModalUI(code);
+  if(typeof loadFriendGameWins==='function')loadFriendGameWins(code);
   showModal('friendModal');
 }
 async function upsertFriendOverride(code,nextNick,nextAvUrl){

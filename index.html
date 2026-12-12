@@ -39,7 +39,7 @@ window.addEventListener('beforeinstallprompt',function(e){
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300..700&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@700&text=%D8%AF%D8%B1%D8%AF%D8%B4%D8%AA%D9%86%D8%A7&display=swap">
 <title>Our chat</title>
-<link rel="stylesheet" href="./css/app.css?v=2026-12-12-v15">
+<link rel="stylesheet" href="./css/app.css?v=2026-12-12-v16">
 </head>
 <body>
 <script>
@@ -232,6 +232,7 @@ window.addEventListener('beforeinstallprompt',function(e){
     <div id="fm-real-name" class="fm-real-name hidden"></div>
     <div id="fm-status" class="f-status" style="margin-bottom:4px"></div>
     <div id="fm-code" style="font-size:calc(13px*var(--fs));color:var(--sub)"></div>
+    <div id="fm-wins" class="game-wins hidden"></div>
     <div class="prof-actions-grid">
       <button type="button" class="m-btn tonal" onclick="chatFromProfile()"><i data-ic="chat"></i><span>رسالة</span></button>
       <button type="button" class="m-btn success" onclick="callFromProfile(false)"><i data-ic="phone"></i><span>اتصال صوت</span></button>
@@ -254,6 +255,15 @@ window.addEventListener('beforeinstallprompt',function(e){
       <div class="msg" id="m-av"></div>
       <button type="button" class="m-btn tonal sm" id="mpStoryBtn" onclick="myStoryAction()" style="margin-top:8px"><i data-ic="camera" data-c="svg-ic-sm"></i><span>أضف صورة لحالتك (٢٤ ساعة)</span></button>
     </div>
+
+    <section class="prof-sec hidden" id="mp-wins-sec">
+      <div class="sec-h">إنجازاتي في الألعاب</div>
+      <div id="mp-wins" class="game-wins"></div>
+      <div class="set-row">
+        <div><div class="sr-txt">اعرض إنجازاتي لأصحابي</div><div class="sr-sub">لو تبي تتواضع، طفّها وما بيشوفها أحد غيرك</div></div>
+        <label class="switch" aria-label="اعرض إنجازاتي لأصحابي"><input type="checkbox" id="winsToggle" checked onchange="setShowGameWins(this.checked)"><span></span></label>
+      </div>
+    </section>
 
     <section class="prof-sec">
       <div class="sec-h">كودك العائلي: أرسله لعائلتك لكي يضيفونك</div>
@@ -647,14 +657,14 @@ window.addEventListener('beforeinstallprompt',function(e){
   <div id="grpSelfPip" class="pip-self-box"><video id="grpLocalVid" autoplay playsinline muted></video><span class="pip-self-lbl">أنت</span></div>
   <div id="emojiPanel" class="emoji-panel hidden" role="dialog" aria-label="الوجوه"></div>
 </div>
-<script src="./js/core.js?v=2026-12-12-v15"></script>
-<script src="./js/app.js?v=2026-12-12-v15"></script>
-<script src="./js/chat.js?v=2026-12-12-v15"></script>
-<script src="./js/family.js?v=2026-12-12-v15"></script>
-<script src="./js/groups.js?v=2026-12-12-v15"></script>
-<script src="./js/calls.js?v=2026-12-12-v15"></script>
-<script src="./js/i18n.js?v=2026-12-12-v15"></script>
-<script src="./js/stories.js?v=2026-12-12-v15"></script>
+<script src="./js/core.js?v=2026-12-12-v16"></script>
+<script src="./js/app.js?v=2026-12-12-v16"></script>
+<script src="./js/chat.js?v=2026-12-12-v16"></script>
+<script src="./js/family.js?v=2026-12-12-v16"></script>
+<script src="./js/groups.js?v=2026-12-12-v16"></script>
+<script src="./js/calls.js?v=2026-12-12-v16"></script>
+<script src="./js/i18n.js?v=2026-12-12-v16"></script>
+<script src="./js/stories.js?v=2026-12-12-v16"></script>
 <script>
 initDB();
 loadScript(['./secretary.js?v='+APP_BUILD_VER]);

@@ -834,9 +834,61 @@ function toggleMyProfile(show){
     $('soundToggle').checked=soundOn();
     applyAppLanguage(getAppLang(), true);
     updatePushBtnUI();
+    loadMyGameWins();
     var ib=$('installBtn');if(ib)ib.classList.remove('hidden');
     showModal('myProfileModal');
   }else hideModal('myProfileModal');
+}
+/* ===== إنجازات الألعاب (عدد الفوز على الأصحاب) ===== */
+var myGameWinsCache=null;
+var GAME_WIN_INFO={xo:['❌','إكس أو'],uno:['🃏','أونو'],snakes:['🐍','السلم والثعبان'],chess:['♟️','الشطرنج'],blockblast:['🧱','بلوك بلاست'],memory:['🧠','الذاكرة']};
+async function fetchGameWins(code){
+  if(!code||isGuestMode||typeof db==='undefined'||!db)return null;
+  try{var r=await db.rpc('get_game_wins',{p_code:code});if(r.error)return null;return r.data||[]}catch(e){return null}
+}
+function gameWinsHTML(rows,isMe){
+  var list=(rows||[]).filter(function(x){return x&&x.game&&GAME_WIN_INFO[x.game]&&x.wins>0});
+  list.sort(function(a,b){return b.wins-a.wins});
+  if(!list.length){
+    return isMe?'<div class="gw-empty">ما عندك فوز للحين. العب مع أصحابك وبيبان فوزك هنا 🎮</div>':'';
+  }
+  var total=list.reduce(function(n,x){return n+x.wins},0);
+  var times=total===1?'مرة وحدة':(total===2?'مرتين':esc(arDigits(total))+' مرات');
+  return '<div class="gw-total">🏆 '+(isMe?'فزت '+times+' على أصحابك':'مجموع الفوز في الألعاب: '+esc(arDigits(total)))+'</div>'
+    +'<div class="gw-chips">'+list.map(function(x){var g=GAME_WIN_INFO[x.game];
+      return '<span class="gw-chip"><span class="gw-ic">'+g[0]+'</span>'+esc(g[1])+' <b>'+esc(arDigits(x.wins))+'</b></span>'}).join('')+'</div>';
+}
+async function loadMyGameWins(){
+  var box=$('mp-wins'),tg=$('winsToggle'),sec=$('mp-wins-sec');
+  if(!box||!sec)return;
+  if(!me||isGuestMode){sec.classList.add('hidden');return}
+  sec.classList.remove('hidden');
+  if(myGameWinsCache){box.innerHTML=gameWinsHTML(myGameWinsCache,true)}
+  var rows=await fetchGameWins(me.code);
+  if(!rows){if(!myGameWinsCache)sec.classList.add('hidden');return}
+  myGameWinsCache=rows;
+  box.innerHTML=gameWinsHTML(rows,true);
+  if(tg){var sh=rows.length?rows[0].shown!==false:true;tg.checked=sh}
+}
+async function setShowGameWins(show){
+  var tg=$('winsToggle');
+  try{
+    var r=await db.rpc('set_show_game_wins',{p_show:!!show});
+    if(r.error)throw r.error;
+    if(myGameWinsCache)myGameWinsCache.forEach(function(x){x.shown=!!show});
+    toast(show?'إنجازاتك صارت تبان لأصحابك 🏆':'إنجازاتك صارت مخفية عن أصحابك','ok');
+  }catch(e){
+    if(tg)tg.checked=!show;
+    toast('ما قدرت أحفظ الإعداد، جرّب مرة ثانية','err');
+  }
+}
+async function loadFriendGameWins(code){
+  var box=$('fm-wins');if(!box)return;
+  box.innerHTML='';box.classList.add('hidden');
+  var rows=await fetchGameWins(code);
+  if(!rows||selectedProfileCode!==code)return;
+  var h=gameWinsHTML(rows,false);
+  if(h){box.innerHTML=h;box.classList.remove('hidden')}
 }
 function openHelp(){showModal('helpModal')}
 function shareMyCode(mode){
