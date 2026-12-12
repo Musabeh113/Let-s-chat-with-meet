@@ -964,7 +964,36 @@ async function doInstall(){
 async function doLogout(){
   var ok=await uiConfirm('تسجيل الخروج؟','بتحتاج اسمك وكلمة المرور لكي ترجع تدخل.','اخرج',true,'logout');
   if(!ok)return;
-  pingPresence();
+  await signOutNow(false);
+}
+async function doDeleteAccount(btn){
+  if(!me||isGuestMode)return;
+  var user=me.user;
+  var ok=await uiDialog({
+    title:'تحذف حسابك نهائياً؟',
+    html:'<p style="margin:0 0 6px">بينحذف حسابك ورسائلك وصورك، وبتنشال من عند أصحابك ومن مجموعاتك. ما نقدر نرجعه بعدها.</p>'
+      +'<label for="i-delconf" style="text-align:right">للتأكيد اكتب اسمك: <b dir="auto">'+esc(user)+'</b></label>'
+      +'<input id="i-delconf" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto">',
+    okText:'احذف حسابي',cancelText:'لا، رجوع',danger:true,icon:'trash'
+  });
+  var typed=(($('i-delconf')||{}).value||'').trim().replace(/\s+/g,' ');
+  if(!ok)return;
+  if(typed.toLowerCase()!==String(user).toLowerCase()){uiAlert('الاسم ما يطابق','ما انحذف شي. اكتب اسمك مثل ما هو بالضبط وجرب مرة ثانية.');return}
+  if(btn)btn.disabled=true;
+  var stop=toast('جاري حذف حسابك…','',{icon:'trash',ms:30000});
+  var r=await accountFn('delete_account',{confirm:typed});
+  try{stop()}catch(e){}
+  if(btn)btn.disabled=false;
+  if(!r||!r.ok){
+    var why=(r&&r.error)==='no_session'?'انتهت جلستك. اطلع وادخل من جديد، وبعدها جرب.':'صار خطأ وما انحذف الحساب. جرب مرة ثانية بعد شوي.';
+    uiAlert('ما انحذف الحساب',why);return;
+  }
+  lsDel('sec_reminders_'+user);
+  await signOutNow(true);
+  toast('انحذف حسابك. شكراً إنك جربت Our chat.','ok');
+}
+async function signOutNow(deleted){
+  if(!deleted)pingPresence();
   toggleMyProfile(false);
   if(inRoomCall)leaveRoomCall(true);
   if(inCall)endCall();

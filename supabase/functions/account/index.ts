@@ -1,7 +1,7 @@
 // Our chat: "account" Edge Function
 // Creates accounts, upgrades old accounts to Supabase Auth on their first
-// sign-in, finishes sign-up for people who sign in with Google, and handles
-// password reset by email code. It runs with the
+// sign-in, finishes sign-up for people who sign in with Google, deletes an
+// account when its owner asks, and handles password reset by email code. It runs with the
 // service role key, so none of this logic or data is exposed in the browser.
 //
 // Deploy with JWT verification OFF (the app uses the new publishable key,
@@ -298,6 +298,41 @@ async function googleFinish(req: Request, b: Body): Promise<Response> {
   return ok({ username });
 }
 
+// Someone deletes their own account from inside the app. Their signed-in
+// session proves who they are, and they type their name to confirm.
+// Files go first, then the data (one transaction), then the sign-in user.
+async function deleteAccount(req: Request, b: Body): Promise<Response> {
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!token) return fail("no_session");
+  const got = await admin.auth.getUser(token);
+  const user = got.data && got.data.user;
+  if (got.error || !user) return fail("no_session");
+  if (user.is_anonymous) return fail("guest");
+
+  const acc = await admin.from("accounts").select("user").eq("auth_id", user.id).maybeSingle();
+  if (acc.error) throw acc.error;
+  if (!acc.data) return fail("not_found");
+  const username = String(acc.data.user);
+  if (cleanUser(b.confirm).toLowerCase() !== username.toLowerCase()) return fail("confirm_mismatch");
+
+  for (let round = 0; round < 50; round++) {
+    const paths = await admin.rpc("account_media_paths", { p_uid: user.id });
+    if (paths.error) throw paths.error;
+    const list = ((paths.data || []) as unknown[]).map(String).filter(Boolean);
+    if (!list.length) break;
+    for (let i = 0; i < list.length; i += 100) {
+      const rm = await admin.storage.from("chat-media").remove(list.slice(i, i + 100));
+      if (rm.error) throw rm.error;
+    }
+  }
+
+  const del = await admin.rpc("delete_account_data", { p_uid: user.id });
+  if (del.error) throw del.error;
+  const du = await admin.auth.admin.deleteUser(user.id);
+  if (du.error) console.error("delete_account: auth user not removed", du.error);
+  return ok({ username });
+}
+
 async function resetVerify(b: Body): Promise<Response> {
   const username = cleanUser(b.username);
   const code = normDigits(b.code).replace(/\D/g, "");
@@ -343,6 +378,7 @@ Deno.serve(async (req) => {
       case "reset_verify": return await resetVerify(body);
       case "reset_confirm": return await resetConfirm(body);
       case "google_finish": return await googleFinish(req, body);
+      case "delete_account": return await deleteAccount(req, body);
       default: return fail("bad_request");
     }
   } catch (e) {
