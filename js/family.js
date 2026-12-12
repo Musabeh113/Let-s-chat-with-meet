@@ -174,6 +174,7 @@ function refreshFriendModalUI(code){
   var ov=nicknamesByCode[code]||{};
   var av=$('fm-av');av.onerror=function(){av.onerror=null;av.src=letterAvatar(nm,code,false)};av.src=getAvatar(code);
   applyFrameToEl($('fm-av-wrap'),code);
+  if(typeof storyDecorate==='function')storyDecorate($('fm-av-wrap'),code);
   $('fm-name').textContent=nm;
   var rnEl=$('fm-real-name');
   if(ov.nickname&&ov.nickname.trim()&&ov.nickname.trim()!==realNm){

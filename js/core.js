@@ -343,6 +343,7 @@ window.addEventListener('popstate',function(){
 function closeLayerUI(name){
   if(name==='chat')closeChat(true);
   else if(name==='lightbox')closeLightbox(true);
+  else if(name==='story'&&typeof closeStoryViewer==='function')closeStoryViewer(true);
   else if(name.indexOf('modal:')===0)hideModal(name.slice(6),true);
 }
 function hasLayer(name){return uiLayers.indexOf(name)>=0}
@@ -503,7 +504,7 @@ function setSoundPref(on){lsSet('ui_sound',on?'1':'0');if(on)playMsgSound()}
 /* =========================================================
    Boot
    ========================================================= */
-var APP_BUILD_VER='2026-12-12-v11';
+var APP_BUILD_VER='2026-12-12-v12';
 async function forceClearAppCachesAndReload(){
   try{
     if('caches' in window){

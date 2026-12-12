@@ -35,7 +35,7 @@ async function enter(){
     startTempGroupsMonitor();
     await handleStartupParams();
     Promise.all([loadNicknames(),loadChatMeta()]).then(function(){
-      applyAllNicknameOverlays();refreshMyAvatarUI();refreshAllViews();startGlobalUnreadSub();
+      applyAllNicknameOverlays();refreshMyAvatarUI();refreshAllViews();startGlobalUnreadSub();if(typeof loadStories==='function')loadStories();
     },function(){});
     return;
   }
@@ -49,6 +49,7 @@ async function enter(){
   if(typeof window.refreshStarsUI==='function')window.refreshStarsUI();
   startSubs(me.user);
   startGlobalUnreadSub();
+  if(typeof loadStories==='function')loadStories();
   setupPresence();
   setupGlobalCallCh();
   setupTempRoomsListeners();
@@ -383,13 +384,15 @@ function chatListItems(){
   });
   return items;
 }
+function storyRing(c){return typeof storyRingClass==='function'?storyRingClass(c):''}
+function storyTap(c){return typeof storyTapAttr==='function'?storyTapAttr(c):''}
 function renderChatSidebar(){
   if(!me||isGuestMode)return;
   var listEl=$('tgChatList');if(!listEl)return;
   var q=($('srchChats').value||'').trim().toLowerCase();
   var items=chatListItems().filter(function(it){return !q||String(it.name).toLowerCase().indexOf(q)>=0});
   var html='';
-  if(!q)html+=renderHomeCards();
+  if(!q){if(typeof renderStoriesBar==='function')html+=renderStoriesBar();html+=renderHomeCards()}
   if(!items.length)html+=q?'<div class="list-note">لم نعثر على أحد بهذا الاسم.</div>':chatsEmptyHTML();
   else html+=items.map(chatItemHTML).join('');
   listEl.innerHTML=html;
@@ -420,7 +423,7 @@ function chatItemHTML(it){
   }
   if(draft){prev='<span style="color:var(--err);font-weight:600">مسودة:</span> '+esc(draft.replace(/\s+/g,' '));prevCls=''}
   return '<div class="chat-item'+(isAct?' active':'')+(unread?' unread':'')+'" role="button" tabindex="0" onclick="'+onclick+'">'
-    +'<div class="av-wrap'+sq+(it.type==='friend'?frameClass(it.id):'')+'">'+av+(it.type==='friend'?frameOverlayHTML(it.id):'')+dot+'</div>'
+    +'<div class="av-wrap'+sq+(it.type==='friend'?frameClass(it.id)+storyRing(it.id):'')+'"'+(it.type==='friend'?storyTap(it.id):'')+'>'+av+(it.type==='friend'?frameOverlayHTML(it.id):'')+dot+'</div>'
     +'<div class="ci-main"><div class="ci-row1"><span class="ci-name">'+esc(it.name)+'</span>'
     +(it.meta?'<span class="ci-time">'+esc(fmtListTime(it.meta.created_at))+'</span>':'')+'</div>'
     +'<div class="ci-row2"><span class="ci-prev'+prevCls+'">'+prev+'</span>'+tag
@@ -500,7 +503,7 @@ function renderFriends(){
   fEl.innerHTML=list.map(function(it){
     var st=formatPresence(it.code),c=jsq(it.code);
     return '<div class="friend-row" role="button" tabindex="0" onclick="openFriendModal('+c+')">'
-      +'<div class="av-wrap'+frameClass(it.code)+'"><img src="'+esc(getAvatar(it.code))+'" alt=""'+fallbackAvatarAttr(it.name,it.code,false)+'>'+frameOverlayHTML(it.code)+(st.online?'<span class="av-dot"></span>':'')+'</div>'
+      +'<div class="av-wrap'+frameClass(it.code)+storyRing(it.code)+'"'+storyTap(it.code)+'><img src="'+esc(getAvatar(it.code))+'" alt=""'+fallbackAvatarAttr(it.name,it.code,false)+'>'+frameOverlayHTML(it.code)+(st.online?'<span class="av-dot"></span>':'')+'</div>'
       +'<div class="f-info"><div class="f-name">'+esc(it.name)+'</div><div class="f-status'+(st.online?' online':'')+'">'+esc(st.text)+'</div></div>'
       +'<div class="fr-acts">'
       +'<button type="button" class="m-icon-btn" onclick="event.stopPropagation();openChat('+c+')" aria-label="رسالة لـ'+esc(it.name)+'" title="رسالة">'+ic('chat')+'</button>'
@@ -656,6 +659,7 @@ async function resyncAfterGap(){
   if(isGuestMode)return;
   try{await loadGroups();await loadChatMeta()}catch(e){}
   refreshAllViews();
+  if(typeof loadStories==='function')loadStories();
 }
 
 /* ---------- Realtime subscriptions ---------- */
@@ -773,6 +777,7 @@ function refreshMyAvatarUI(){
   $('top-my-av').src=url;$('mp-av').src=url;
   applyFrameToEl($('top-my-av-btn'),code);
   applyFrameToEl($('mp-av-wrap'),code);
+  if(typeof storyDecorate==='function')storyDecorate($('mp-av-wrap'),code,true);
   if(code){
     var q=$('myQrImg'),src='https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data='+encodeURIComponent(shareCodeUrl());
     if(q.getAttribute('src')!==src){q.style.display='';q.src=src}
