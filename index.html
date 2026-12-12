@@ -5542,36 +5542,58 @@ function setupGlobalCallCh(){
 }
 function cleanGlobalCallCh(){if(globalCallCh){db.removeChannel(globalCallCh);globalCallCh=null}}
 function cleanPeerCallCh(){peerChReady=false;peerSigQueue=[];if(peerCallCh){db.removeChannel(peerCallCh);peerCallCh=null}}
+/* Signals (calls, game moves, invites) go into the other person's call inbox
+   through Realtime's send-only door, so nobody has to open someone else's inbox.
+   Queued signals leave together, in order, one request at a time. */
+var sigOut=[],sigFlushTimer=null,sigSending=false;
+function postSig(targetCode,payload){
+  sigOut.push({topic:'inbox_call_'+targetCode,event:'signal',payload:payload,private:true});
+  if(!sigFlushTimer&&!sigSending)sigFlushTimer=setTimeout(flushSigs,20);
+}
+async function flushSigs(){
+  sigFlushTimer=null;
+  if(sigSending||!sigOut.length||!db)return;
+  sigSending=true;
+  var batch=sigOut.splice(0,50);
+  try{
+    var tok=currentAccessToken;
+    try{var s=await db.auth.getSession();if(s&&s.data&&s.data.session)tok=s.data.session.access_token}catch(e){}
+    for(var i=0;i<3;i++){
+      var r=null;
+      try{r=await fetch(SURL+'/realtime/v1/api/broadcast',{method:'POST',headers:{'apikey':SKEY,'Authorization':'Bearer '+(tok||SKEY),'Content-Type':'application/json'},body:JSON.stringify({messages:batch})})}catch(e){}
+      if(r&&r.ok){batch=null;break}
+      if(r&&r.status<500)break;
+      await new Promise(function(res){setTimeout(res,400*(i+1))});
+    }
+    if(batch)await legacySendSigs(batch);
+  }finally{
+    sigSending=false;
+    if(sigOut.length)flushSigs();
+  }
+}
+/* Old way, kept as a fallback: open the inbox, send, close. */
+function legacySendSigs(batch){
+  return batch.reduce(function(prev,m){return prev.then(function(){return new Promise(function(done){
+    var ch=db.channel(m.topic,{config:{broadcast:{self:false}}}),fin=false;
+    function end(){if(fin)return;fin=true;setTimeout(function(){try{db.removeChannel(ch)}catch(e){}},1500);done()}
+    ch.subscribe(function(st){
+      if(st==='SUBSCRIBED'){try{ch.send({type:'broadcast',event:m.event,payload:m.payload})}catch(e){}end()}
+      else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT'||st==='CLOSED')end();
+    });
+    setTimeout(end,8000);
+  })})},Promise.resolve());
+}
 function sendSigTo(targetCode,data){
   if(!targetCode||!me)return;
   var payload=Object.assign({from:me.user,fromCode:me.code,fromName:me.name||me.user},data);
-  if(peerCallCh&&activeCallPeerCode===targetCode){
-    if(peerChReady)peerCallCh.send({type:'broadcast',event:'signal',payload:payload});
-    else peerSigQueue.push(payload);
-  }else{
-    cleanPeerCallCh();
-    activeCallPeerCode=targetCode;
-    peerSigQueue.push(payload);
-    peerCallCh=db.channel('inbox_call_'+targetCode,{config:{broadcast:{self:false}}});
-    peerCallCh.subscribe(function(status){
-      if(status==='SUBSCRIBED'){
-        peerChReady=true;
-        while(peerSigQueue.length>0)peerCallCh.send({type:'broadcast',event:'signal',payload:peerSigQueue.shift()});
-      }
-    });
-  }
+  if(activeCallPeerCode!==targetCode){cleanPeerCallCh();activeCallPeerCode=targetCode}
+  postSig(targetCode,payload);
 }
 function sendOneOffSig(targetCode,data){
   if(!targetCode||!me||!db)return;
-  if(peerCallCh&&activeCallPeerCode===targetCode){sendSigTo(targetCode,data);return}
+  if(activeCallPeerCode===targetCode){sendSigTo(targetCode,data);return}
   var payload=Object.assign({from:me.user,fromCode:me.code,fromName:me.name||me.user},data);
-  var ch=db.channel('inbox_call_'+targetCode,{config:{broadcast:{self:false}}});
-  ch.subscribe(function(st){
-    if(st==='SUBSCRIBED'){
-      ch.send({type:'broadcast',event:'signal',payload:payload});
-      setTimeout(function(){db.removeChannel(ch)},1500);
-    }
-  });
+  postSig(targetCode,payload);
 }
 async function triggerPushNotification(targetCode,customTitle){
   try{await db.functions.invoke('notify',{body:{target_code:targetCode,title:customTitle||''}})}catch(e){}
