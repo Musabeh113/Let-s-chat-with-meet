@@ -1,0 +1,3 @@
+# Settings used by the Supabase CLI for this project's Edge Functions.
+[functions.account]
+verify_jwt = false
