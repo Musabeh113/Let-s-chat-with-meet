@@ -202,6 +202,12 @@ html.is-join #guestWaitScreen{display:flex}
 .welcome-hero p{color:var(--sub);margin:0 auto 22px;font-size:calc(16px*var(--fs));max-width:320px}
 .privacy-note{display:flex;gap:10px;align-items:flex-start;background:var(--surface-2);border-radius:16px;padding:12px 14px;margin-top:14px;font-size:calc(13.5px*var(--fs));color:var(--sub);text-align:right}
 .privacy-note .svg-ic-sm{color:var(--ok);margin-top:2px}
+.invite-banner{display:flex;gap:12px;align-items:center;background:var(--surface-2);border:1.5px solid var(--ok);border-radius:18px;padding:12px 14px;margin:0 0 16px;text-align:right;font-size:calc(15px*var(--fs))}
+.invite-banner .ib-emoji{font-size:calc(28px*var(--fs));line-height:1}
+.invite-banner b{color:var(--ink)}
+.invite-pill{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 14px;border-radius:999px;border:0;background:var(--ok);color:#fff;font:inherit;font-weight:600;font-size:calc(14px*var(--fs));cursor:pointer}
+.invite-pill svg{width:18px;height:18px;fill:currentColor}
+html.guest-mode #inviteFriendsBtn{display:none}
 .back-link{display:inline-flex;align-items:center;gap:6px}
 
 /* ========== App shell ========== */
@@ -846,12 +852,13 @@ details.edit-box[open] summary::after{content:'−'}
   </div>
 
   <div id="pg-welcome">
+    <div id="inviteBanner" class="invite-banner hidden" role="status"><span class="ib-emoji" aria-hidden="true">👋</span><span id="inviteBannerTxt"></span></div>
     <div class="welcome-hero">
       <div class="star-mark" aria-hidden="true"><i></i><i></i><b><span></span><span></span><span></span></b></div>
       <h1 class="wordmark" style="font-size:calc(36px*var(--fs));margin:0 0 6px">Our chat</h1>
       <p>جميع أفراد العائلة في مكان واحد: رسائل نصية وصوتية ومكالمات صوتية ومرئية.</p>
     </div>
-    <button type="button" class="m-btn lg full" onclick="pg('signup')"><i data-ic="personAdd"></i><span>مستخدم جديد؟ أنشئ حسابك</span></button>
+    <button type="button" class="m-btn lg full" id="welcomeSignupBtn" onclick="pg('signup')"><i data-ic="personAdd"></i><span>مستخدم جديد؟ أنشئ حسابك</span></button>
     <button type="button" class="m-btn tonal lg full" onclick="pg('login')"><i data-ic="login"></i><span>لدي حساب، تسجيل الدخول</span></button>
     <div class="privacy-note"><i data-ic="shield" data-c="svg-ic-sm"></i><span>لا يمكن لأحد إضافتك إلا إذا شاركته رمزك الخاص.</span></div>
   </div>
@@ -1261,6 +1268,7 @@ details.edit-box[open] summary::after{content:'−'}
       <aside class="tg-sidebar" id="tgSidebar">
         <div class="tg-sb-hdr">
           <h1 class="view-title">المحادثات</h1>
+          <button type="button" class="invite-pill" id="inviteFriendsBtn" onclick="inviteFriends()" aria-label="ادعُ صديق للتطبيق"><i data-ic="personAdd"></i><span id="inviteFriendsLbl">ادعُ صديق</span></button>
         </div>
         <div class="sb-search"><i data-ic="search" data-c="svg-ic-sm"></i><input id="srchChats" type="search" placeholder="ابحث باسم شخص أو مجموعة" oninput="renderChatSidebar()" aria-label="بحث في المحادثات"></div>
         <div id="tgChatList" class="tg-sb-list"></div>
@@ -2011,6 +2019,7 @@ async function boot(){
     startGuestJoinFlow(joinCode);return;
   }
   if(sess&&!isGuestSess){enter();return}
+  showInviteWelcome(params);
   /* Old sessions only stored the name; ask once for the password to move to secure sign-in */
   var legacyU=lsGet('fu');
   if(legacyU){
@@ -2020,12 +2029,26 @@ async function boot(){
   }
   showAuth();
 }
+/* Someone opened a friend's invite link without an account: say who invited them and lead with sign-up */
+var invitedByName='';
+function showInviteWelcome(params){
+  var code=params.get('add');if(!code)return;
+  var nm=String(params.get('from')||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,24);
+  invitedByName=nm;
+  var b=$('inviteBanner'),t=$('inviteBannerTxt');if(!b||!t)return;
+  t.textContent='';
+  if(nm){var bb=document.createElement('b');bb.textContent=nm;t.appendChild(bb);t.insertBefore(document.createTextNode('دعوة من '),bb);t.appendChild(document.createTextNode(' للدردشة في Our chat. سجّل، وبتلقى المحادثة جاهزة.'))}
+  else t.textContent='عندك دعوة للدردشة في Our chat. سجّل، وبتلقى المحادثة جاهزة.';
+  b.classList.remove('hidden');
+  var sb=$('welcomeSignupBtn');if(sb){var sp=sb.querySelector('span');if(sp)sp.textContent='أنشئ حسابك وابدأ'}
+}
 function showAuth(){
   var d=document.documentElement;d.classList.remove('has-session','is-join');
   $('auth').style.display='';
   $('app').classList.remove('on');
   var last=lsGet('last_user');
-  if(last){$('i-lu').value=last;pg('login')}else pg('welcome');
+  var invited=!!new URLSearchParams(location.search).get('add');
+  if(last&&!invited){$('i-lu').value=last;pg('login')}else pg('welcome');
 }
 function setupIosViewport(){
   /* iPhone: keep the header and the message box visible when the keyboard opens */
@@ -2276,10 +2299,10 @@ async function enter(){
   setupGlobalCallCh();
   setupTempRoomsListeners();
   startTempGroupsMonitor();
-  handleStartupParams();
+  var fromInvite=handleStartupParams();
   if(isNewUser){
     isNewUser=false;
-    setTimeout(function(){toast('أهلاً '+(me.name||me.user)+'! أول خطوة: أضف أحد من عائلتك 👋','ok',{ms:5500})},500);
+    if(!fromInvite)setTimeout(function(){toast('أهلاً '+(me.name||me.user)+'! أول خطوة: ادعُ أحد من أهلك أو أصحابك 👋','ok',{ms:5500,action:'ادعُ',onAction:inviteFriends})},500);
   }
 }
 function handleStartupParams(){
@@ -2289,11 +2312,14 @@ function handleStartupParams(){
   if(pendingJoinCode){var jc=pendingJoinCode;pendingJoinCode=null;handleJoinLinkAsMember(jc);return}
   if(cf){openChat(cf)}
   else if(addCode){
+    openChatAfterAdd=true;
     openAddFriendModal('code');
     $('i-fc').value=extractFriendCode(addCode);
     addFriend();
+    return true;
   }
 }
+var openChatAfterAdd=false;
 function ensureReadBaseline(){var k='lr_base_'+me.user;if(!lsGet(k))lsSet(k,String(Date.now()))}
 function readBaseline(){return me?(parseInt(lsGet('lr_base_'+me.user)||'0',10)||0):0}
 function loadFriendEmojis(){
@@ -2953,7 +2979,17 @@ function notifyIncoming(m){
 }
 
 /* ---------- Profile & settings ---------- */
-function shareCodeUrl(){return location.origin+location.pathname+'?add='+encodeURIComponent(me?me.code:'')}
+function shareCodeUrl(){
+  var u=location.origin+location.pathname+'?add='+encodeURIComponent(me?me.code:'');
+  var nm=me?String(me.name||me.user||'').trim().slice(0,24):'';
+  if(nm)u+='&from='+encodeURIComponent(nm);
+  return u;
+}
+/* One tap from the chat list: the phone's own share sheet, or WhatsApp where there is none */
+function inviteFriends(){
+  if(!me||isGuestMode)return;
+  if(navigator.share)shareMyCode();else shareMyCode('wa');
+}
 function refreshMyAvatarUI(){
   var code=me?me.code:'';
   var url=getAvatar(code);
@@ -3006,7 +3042,7 @@ function openHelp(){showModal('helpModal')}
 function shareMyCode(mode){
   if(!me)return;
   var url=shareCodeUrl();
-  var txt='أضفني في Our chat 👋\nكودي: '+me.code+'\nافتح الرابط وبنصير عند بعض على طول:\n'+url;
+  var txt='تعال دردش معي في Our chat 👋\nافتح الرابط وسجّل، وبنصير عند بعض على طول:\n'+url+'\n(كودي: '+me.code+')';
   lsSet('did_share_'+me.user,'1');
   if(mode==='wa')openWhatsApp(txt);else shareText('Our chat',txt);
 }
@@ -4229,6 +4265,7 @@ async function addFriend(){
   if(!c){m.textContent='اكتب كود الشخص أول، أو صوّر المربع بالكاميرا.';return}
   if(!me)return;
   if(c===me.code){m.textContent='هذا كودك أنت! اكتب كود قريبك.';return}
+  var openAfter=openChatAfterAdd;openChatAfterAdd=false;
   if(myFriends.indexOf(c)>=0){
     m.className='msg ok';m.textContent='هذا الشخص موجود عندك من قبل.';
     setTimeout(function(){closeAddFriendModal();openChat(c)},700);return;
@@ -4250,6 +4287,7 @@ async function addFriend(){
     await loadNames();await loadChatMeta();refreshAllViews();
     setTimeout(function(){
       closeAddFriendModal();m.textContent='';
+      if(openAfter){openChat(c);toast('صرت عند '+nm+' 🎉 ابدأ بالسلام','ok',{ms:4500});return}
       toast('صار '+nm+' عندك 🎉','ok',{action:'دردش',onAction:function(){openChat(c)}});
     },700);
   }finally{setBusy(btn,false)}
@@ -5856,6 +5894,7 @@ var APP_I18N = {
     friendsTab: 'جهات الاتصال',
     roomsTab: 'المجموعات',
     chatsTitle: 'المحادثات',
+    inviteBtn: 'ادعُ صديق',
     friendsTitle: 'جهات الاتصال',
     roomsTitle: 'المجموعات',
     searchChats: 'ابحث باسم شخص أو مجموعة',
@@ -5889,6 +5928,7 @@ var APP_I18N = {
     friendsTab: 'Contacts',
     roomsTab: 'Groups',
     chatsTitle: 'Chats',
+    inviteBtn: 'Invite',
     friendsTitle: 'Contacts',
     roomsTitle: 'Groups',
     searchChats: 'Search person or group',
@@ -5922,6 +5962,7 @@ var APP_I18N = {
     friendsTab: 'እውቂያዎች',
     roomsTab: 'ቡድኖች',
     chatsTitle: 'ውይይቶች',
+    inviteBtn: 'ጋብዝ',
     friendsTitle: 'እውቂያዎች',
     roomsTitle: 'ቡድኖች',
     searchChats: 'ሰው ወይም ቡድን ይፈልጉ',
@@ -5973,6 +6014,7 @@ function applyAppLanguage(lang, silent){
   // Section titles & search inputs
   var sbH1 = document.querySelector('#tgSidebar .tg-sb-hdr h1');
   if(sbH1) sbH1.textContent = t.chatsTitle;
+  if($('inviteFriendsLbl') && t.inviteBtn) $('inviteFriendsLbl').textContent = t.inviteBtn;
   var frH1 = document.querySelector('#friendsView .tg-sb-hdr h1');
   if(frH1) frH1.textContent = t.friendsTitle;
   var rmH1 = document.querySelector('#roomsView .tg-sb-hdr h1');
