@@ -1979,7 +1979,9 @@ function initDB(){
   loadScript(['https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.min.js','https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js'],
     function(){
       try{db=window.supabase.createClient(SURL,SKEY)}catch(e){bootFail();return}
-      try{db.auth.onAuthStateChange(function(ev,s){currentAccessToken=s?s.access_token:null})}catch(e){}
+      try{db.auth.onAuthStateChange(function(ev,s){currentAccessToken=s?s.access_token:null;try{if(s&&db.realtime&&db.realtime.setAuth)db.realtime.setAuth(s.access_token)}catch(e){}})}catch(e){}
+      /* Every live channel is private: the server checks who may open it (see 20261212140000_lock_realtime.sql) */
+      try{var _rawChannel=db.channel.bind(db);db.channel=function(name,opts){opts=Object.assign({},opts||{});opts.config=Object.assign({},opts.config||{},{private:true});return _rawChannel(name,opts)}}catch(e){}
       boot();
     },bootFail);
 }
@@ -5534,7 +5536,7 @@ function returnToActiveRoomCall(){expandFloatingCall()}
 var callDurSec=0,currentFacingMode='user',callMinimizedToPip=false;
 function setupGlobalCallCh(){
   cleanGlobalCallCh();
-  if(!me||!me.code)return;
+  if(!me||!me.code||isGuestMode)return;
   globalCallCh=db.channel('inbox_call_'+me.code,{config:{broadcast:{self:false}}});
   globalCallCh.on('broadcast',{event:'signal'},function(p){handleSig(p.payload)}).subscribe();
 }
