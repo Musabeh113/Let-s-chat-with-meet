@@ -1402,10 +1402,6 @@ var ICE_SERVERS=[
   {urls:'stun:stun1.l.google.com:19302'},
   {urls:'stun:stun2.l.google.com:19302'},
   {urls:'stun:stun.cloudflare.com:3478'},
-  {urls:'turn:global.relay.metered.ca:80',username:'e8dd65b92f6dde431a49e131',credential:'33w+xL18n1bA0T/q'},
-  {urls:'turn:global.relay.metered.ca:80?transport=tcp',username:'e8dd65b92f6dde431a49e131',credential:'33w+xL18n1bA0T/q'},
-  {urls:'turn:global.relay.metered.ca:443',username:'e8dd65b92f6dde431a49e131',credential:'33w+xL18n1bA0T/q'},
-  {urls:'turns:global.relay.metered.ca:443?transport=tcp',username:'e8dd65b92f6dde431a49e131',credential:'33w+xL18n1bA0T/q'},
   {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
   {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
   {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'},
@@ -1416,12 +1412,11 @@ async function refreshDynamicIceServers(){
   if(_iceRefreshed)return;
   _iceRefreshed=true;
   try{
-    var res=await fetch('https://dardashatna.metered.live/api/v1/turn/credentials?apiKey=0993e86f34942254643f599043188687611d');
-    if(res.ok){
-      var list=await res.json();
-      if(Array.isArray(list)&&list.length>0)ICE_SERVERS=list.concat(ICE_SERVERS);
-    }
-  }catch(e){}
+    var res=await db.functions.invoke('turn',{body:{}});
+    var list=res&&res.data&&res.data.iceServers;
+    if(Array.isArray(list)&&list.length>0)ICE_SERVERS=list.concat(ICE_SERVERS);
+    else _iceRefreshed=false;
+  }catch(e){_iceRefreshed=false}
 }
 
 var EMOJIS=['😀','😂','🤣','😍','🥰','😘','😊','🙂','😇','😎','🤩','🥳','🤔','😴','😔','😢','😭','😤','😡','🙏','🤲','👍','👎','👏','🙌','👌','✌️','🤝','💪','🫡','🫶','👋','❤️','🧡','💛','💚','💙','💜','🖤','💔','❤️‍🔥','💕','💯','✅','⭐','💫','🔥','🎉','🎂','🎁','🎈','🌹','🌺','💐','🌈','🌙','☀️','🌴','🕌','☕','🍰','🍕','🏆','📞'];
@@ -1499,7 +1494,7 @@ var callConnected=false,callAccepted=false,callStartTs=0,callTimerInt=null,callN
 var ringTimer=null,vibTimer=null;
 var resetTargetUser='',resetVerifiedCode='';
 var qrStream=null,qrScanAnim=null,jsQrLoaded=false;
-var isGuestMode=false,guestSessionId='',guestAssignedName='',guestGrpCode='',guestGrpObj=null,guestKnockCh=null,guestKnockTimer=null,guestEntered=false,guestWaitSlowTimer=null;
+var isGuestMode=false,guestAuthId='',guestSessionId='',guestAssignedName='',guestGrpCode='',guestGrpObj=null,guestKnockCh=null,guestKnockTimer=null,guestEntered=false,guestWaitSlowTimer=null;
 var pendingGuestKnock=null,approvedGuestsMap={},rejectedGuestsMap={},tempRoomChannels={},tempExpiryTimer=null;
 var roomCallCh=null,roomLocalStream=null,roomPcs={},roomPeerNames={},inRoomCall=false,roomMicMuted=false,roomCamOn=false,roomSelfPeerId='',roomAnnounceTimer=null;
 var pendingJoinCode=null,memberKnocking=false,bootRetryFn=null,isNewUser=false,deferredInstall=null;
@@ -1522,7 +1517,8 @@ function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
 function isCallCode(code){return !!(code&&String(code).indexOf('CALL-')===0)}
 function isGuestName(u){return /^Guest\s+\d+$/i.test(String(u||''))}
-function gc(){return 'FAM-'+Math.random().toString(36).slice(2,7).toUpperCase()}
+function randCode(n){var a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',b=new Uint8Array(n),o='';(window.crypto||window.msCrypto).getRandomValues(b);for(var i=0;i<n;i++)o+=a[b[i]%a.length];return o}
+function gc(){return 'GRP-'+randCode(10)}
 function maskEmail(em){var p=String(em||'').split('@');if(p.length<2)return em;return p[0].slice(0,2)+'•••@'+p[1]}
 
 /* ---------- Time ---------- */
@@ -2008,12 +2004,13 @@ async function boot(){
   var sess=null;
   try{sess=(await db.auth.getSession()).data.session}catch(e){sess=null}
   if(sess)currentAccessToken=sess.access_token;
+  var isGuestSess=!!(sess&&sess.user&&sess.user.is_anonymous);
   if(joinCode){
     joinCode=normDigits(joinCode).trim().toUpperCase();
-    if(sess){pendingJoinCode=joinCode;enter();return}
+    if(sess&&!isGuestSess){pendingJoinCode=joinCode;enter();return}
     startGuestJoinFlow(joinCode);return;
   }
-  if(sess){enter();return}
+  if(sess&&!isGuestSess){enter();return}
   /* Old sessions only stored the name; ask once for the password to move to secure sign-in */
   var legacyU=lsGet('fu');
   if(legacyU){
@@ -2231,7 +2228,7 @@ async function doResetPassword(btn){
 async function enter(){
   var r,sess=null;
   try{sess=(await db.auth.getSession()).data.session}catch(e){sess=null}
-  if(!sess){lsDel('fu');showAuth();return}
+  if(!sess||(sess.user&&sess.user.is_anonymous)){lsDel('fu');showAuth();return}
   currentAccessToken=sess.access_token;
   try{r=await db.from('accounts').select('*').eq('auth_id',sess.user.id).maybeSingle()}catch(e){r={error:e}}
   if(r.error){showSplashError('تعذر علينا نتصل بالإنترنت. تأكد من الشبكة واضغط (إعادة المحاولة).',function(){enter()});return}
@@ -3945,7 +3942,7 @@ async function uploadVoice(blob,durSec,chatId,mime){
   var row={id:tmpId,chat_id:chatId,from_user:me.user,text:durTxt,msg_type:'voice',attachment_url:localUrl,created_at:new Date().toISOString(),_pending:true};
   pendingPayloads[tmpId]={kind:'voice',blob:blob,dur:durSec,chat:chatId,mime:mime,localUrl:localUrl};
   if(chatId===activeChat)appendMsg(row,true);
-  var path=chatId+'/voice_'+Date.now()+'.'+ext,up;
+  var path=chatId+'/voice_'+Date.now()+'_'+Math.random().toString(36).slice(2,8)+'.'+ext,up;
   try{up=await db.storage.from('chat-media').upload(path,blob,{cacheControl:'3600',upsert:false,contentType:base})}catch(e){up={error:e}}
   if(!pendingPayloads[tmpId])return;
   if(up.error){markFailed(tmpId);return}
@@ -4436,7 +4433,7 @@ async function startInstantCallRoom(){
     if(isCallCode(myGroups[i].code)&&myGroups[i].owner===me.user){openGroup(myGroups[i].id);return}
   }
   var stop=toast('نجهّز رابط المكالمة…','',{icon:'link',ms:15000});
-  var callCode='CALL-'+Math.random().toString(36).slice(2,7).toUpperCase();
+  var callCode='CALL-'+randCode(10);
   var ins=await db.from('groups').insert({
     name:'اتصال',code:callCode,owner:me.user,members:[me.user],is_temp:true,
     expires_at:new Date(Date.now()+24*60*60*1000).toISOString(),delete_on_leave:false,guest_counter:0
@@ -4574,19 +4571,10 @@ async function leaveGroup(){
     toast('انحذفت المجموعة','ok');return;
   }
   if(!(await uiConfirm('تطلع من "'+g.name+'"؟','ما بتوصلك رسايلها بعد كذا.','اطلع',true,'logout')))return;
-  var nm=(g.members||[]).filter(function(mu){return mu!==me.user}),upd={members:nm};
   hideModal('grpMembersModal');
-  if(g.owner===me.user){
-    var nextOwner=nm.find(function(mu){return !isGuestName(mu)});
-    if(nextOwner)upd.owner=nextOwner;
-    else{
-      await purgeExpiredGroup(g.id);
-      if(sameId(activeGrpId,g.id))await closeChat();
-      await loadGroups();refreshAllViews();return;
-    }
-  }
   if(inRoomCall&&sameId(activeCallRoomId,g.id))leaveRoomCall(true);
-  await db.from('groups').update(upd).eq('id',g.id);
+  var lr=await db.rpc('leave_group',{p_gid:String(g.id)});
+  if(lr.error){toast('تعذر علينا نطلعك، جرب مرة ثانية.','err');return}
   if(sameId(activeGrpId,g.id))await closeChat();
   await loadGroups();refreshAllViews();
   toast('طلعت من المجموعة','ok');
@@ -4609,7 +4597,6 @@ async function purgeExpiredGroup(gid){
       }
     }
     await db.from('messages').delete().eq('chat_id','group_'+gid);
-    await db.from('groups').update({members:[],expires_at:'1970-01-01T00:00:00.000Z'}).eq('id',gid);
     await db.from('groups').delete().eq('id',gid);
     myGroups=myGroups.filter(function(x){return !sameId(x.id,gid)});
   }catch(e){}
@@ -4686,18 +4673,17 @@ async function handleJoinLinkAsMember(code){
   /* Clear any leftover guest session for this link so account & guest never overlap */
   lsDel('gst_sess_'+code);
   var r;
-  try{r=await db.from('groups').select('*').eq('code',code).maybeSingle()}catch(e){r={error:e}}
+  try{r=await db.rpc('group_by_code',{p_code:code})}catch(e){r={error:e}}
   if(r.error){toast('تعذر علينا نفتح الرابط. تأكد من الإنترنت.','err');return}
-  var g=r.data;
+  var g=(r.data&&r.data[0])||null;
   if(!g||(g.expires_at&&new Date(g.expires_at).getTime()<=Date.now())){
     uiAlert(isCallCode(code)?'المكالمة خلصت':'الرابط منتهي',isCallCode(code)?'صاحب المكالمة أنهاها.':'المجموعة انحذفت أو خلص وقتها.','timer');return;
   }
   if(isCallCode(code)){
     if((g.members||[]).indexOf(me.user)<0){
-      var mem=(g.members||[]).concat([me.user]);
-      var up=await db.from('groups').update({members:mem}).eq('id',g.id);
-      if(up.error){toast('تعذر علينا ندخلك المكالمة، جرب مرة ثانية.','err');return}
-      g.members=mem;
+      var up=await db.rpc('join_group_by_code',{p_code:code});
+      if(up.error||!up.data||!up.data.length){toast('تعذر علينا ندخلك المكالمة، جرب مرة ثانية.','err');return}
+      g.members=(g.members||[]).concat([me.user]);
     }
     if(!myGroups.some(function(x){return sameId(x.id,g.id)}))myGroups.push(g);
     loadGroups().then(function(){return loadNames()}).then(refreshAllViews);
@@ -4765,54 +4751,44 @@ async function startGuestJoinFlow(gCode){
   var isCallLink=isCallCode(gCode);
   $('gwTitle').textContent=isCallLink?'جاري دخول المكالمة…':'جاري الاتصال بالمجموعة…';
   $('gwSub').textContent=isCallLink?'لحظة وحدة.':'بانتظار موافقة صاحب المجموعة على دخولك.';
-  var savedSess=null;
-  try{savedSess=JSON.parse(lsGet('gst_sess_'+gCode)||'null')}catch(e){}
-  if(savedSess&&savedSess.id)guestSessionId=savedSess.id;
-  else{guestSessionId='gst_'+Math.random().toString(36).slice(2,10);lsSet('gst_sess_'+gCode,JSON.stringify({id:guestSessionId,name:''}))}
+  var gSess=null;
+  try{gSess=(await db.auth.getSession()).data.session}catch(e){gSess=null}
+  if(!gSess){try{var an=await db.auth.signInAnonymously();gSess=an&&an.data&&an.data.session}catch(e){gSess=null}}
+  if(!gSess){
+    $('gwSpinner').classList.add('hidden');
+    $('gwTitle').textContent='تعذر علينا نتصل';
+    $('gwSub').textContent='تأكد إن الإنترنت شغال وحدّث الصفحة.';
+    return;
+  }
+  currentAccessToken=gSess.access_token;
+  guestAuthId=gSess.user.id;
+  guestSessionId='gst_'+String(guestAuthId).replace(/-/g,'').slice(0,12);
   var r;
-  try{r=await db.from('groups').select('*').eq('code',gCode).maybeSingle()}catch(e){r={error:e}}
+  try{r=await db.rpc('group_by_code',{p_code:gCode})}catch(e){r={error:e}}
   if(r.error){
     $('gwSpinner').classList.add('hidden');
     $('gwTitle').textContent='تعذر علينا نتصل';
     $('gwSub').textContent='تأكد إن الإنترنت شغال وحدّث الصفحة.';
     return;
   }
-  if(!r.data){
+  var g=(r.data&&r.data[0])||null;
+  if(!g){
     $('gwSpinner').classList.add('hidden');
     $('gwTitle').textContent=isCallLink?'انتهت هذي المكالمة':'المجموعة انحذفت أو خلص وقتها';
     $('gwSub').textContent=isCallLink?'صاحب المكالمة أنهاها.':'ما تقدر تدخل لأن صاحب المجموعة أنهاها.';
     showGuestSignupBtn();
     return;
   }
-  var g=r.data;
-  if(g.expires_at&&new Date(g.expires_at).getTime()<=Date.now()){
-    await purgeExpiredGroup(g.id);
-    $('gwSpinner').classList.add('hidden');
-    $('gwTitle').textContent=isCallLink?'انتهت هذي المكالمة':'خلص وقت هذي المجموعة';
-    $('gwSub').textContent='انمسحت الدردشة والمجموعة بالكامل.';
-    showGuestSignupBtn();
-    return;
-  }
   guestGrpObj=g;
-  if(savedSess&&savedSess.name){
-    guestAssignedName=savedSess.name;
-    if((g.members||[]).indexOf(guestAssignedName)<0){
-      var reMembers=(g.members||[]).concat([guestAssignedName]);
-      await db.from('groups').update({members:reMembers}).eq('id',g.id);
-      g.members=reMembers;
-    }
-    enterAsGuest(g,guestAssignedName);
-    return;
-  }
-  if(isCallLink){
-    var maxNum=g.guest_counter||0;
-    (g.members||[]).forEach(function(m){var mt=String(m).match(/^Guest\s+(\d+)$/i);if(mt){var n=parseInt(mt[1],10);if(n>maxNum)maxNum=n}});
-    var nextNum=maxNum+1,assigned='Guest '+nextNum,updatedMembers=(g.members||[]).concat([assigned]);
-    await db.from('groups').update({guest_counter:nextNum,members:updatedMembers}).eq('id',g.id);
-    g.guest_counter=nextNum;g.members=updatedMembers;guestAssignedName=assigned;
-    lsSet('gst_sess_'+gCode,JSON.stringify({id:guestSessionId,name:assigned}));
-    enterAsGuest(g,assigned);
-    toast('دخلت المكالمة كضيف ('+assigned+'). إذا عندك حساب سجّل دخولك لكي يظهر اسمك.', '', {
+  var jr=null;
+  try{jr=await db.rpc('join_group_by_code',{p_code:gCode})}catch(e){jr=null}
+  var joinedName=jr&&!jr.error&&jr.data&&jr.data[0]&&jr.data[0].name;
+  if(joinedName){
+    var fresh=await refetchGroupAsGuest(g.id);if(fresh)g=fresh;
+    guestAssignedName=joinedName;
+    lsSet('gst_sess_'+gCode,JSON.stringify({id:guestSessionId,name:joinedName}));
+    enterAsGuest(g,joinedName);
+    if(isCallLink)toast('دخلت المكالمة كضيف ('+joinedName+'). إذا عندك حساب سجّل دخولك لكي يظهر اسمك.', '', {
       icon:'login', action:'دخول بحسابي', ms:6500,
       onAction:function(){
         if(inRoomCall)leaveRoomCall(true);
@@ -4820,6 +4796,12 @@ async function startGuestJoinFlow(gCode){
         $('app').classList.remove('on');showAuth();pg('login');
       }
     });
+    return;
+  }
+  if(isCallLink){
+    $('gwSpinner').classList.add('hidden');
+    $('gwTitle').textContent='تعذر علينا ندخلك المكالمة';
+    $('gwSub').textContent='حدّث الصفحة وجرب مرة ثانية.';
     return;
   }
   guestKnockCh=db.channel('temp_room_'+g.code,{config:{broadcast:{self:false}}});
@@ -4833,7 +4815,7 @@ async function startGuestJoinFlow(gCode){
         guestEntered=true;
         guestAssignedName=d.guestName||'Guest 1';
         lsSet('gst_sess_'+gCode,JSON.stringify({id:guestSessionId,name:guestAssignedName}));
-        enterAsGuest(g,guestAssignedName);
+        refetchGroupAsGuest(g.id).then(function(fresh){enterAsGuest(fresh||g,guestAssignedName)});
       }else{
         guestEntered=true;
         $('gwSpinner').classList.add('hidden');
@@ -4847,7 +4829,7 @@ async function startGuestJoinFlow(gCode){
       if(status==='SUBSCRIBED'){
         var sendKnock=function(){
           if(guestEntered){if(guestKnockTimer){clearInterval(guestKnockTimer);guestKnockTimer=null}return}
-          guestKnockCh.send({type:'broadcast',event:'knock',payload:{guestId:guestSessionId,groupId:g.id,groupCode:g.code}});
+          guestKnockCh.send({type:'broadcast',event:'knock',payload:{guestId:guestSessionId,authId:guestAuthId,groupId:g.id,groupCode:g.code}});
         };
         sendKnock();guestKnockTimer=setInterval(sendKnock,3500);
       }
@@ -4855,6 +4837,9 @@ async function startGuestJoinFlow(gCode){
   guestWaitSlowTimer=setTimeout(function(){
     if(!guestEntered)$('gwSub').textContent='صاحب المجموعة يمكن مو فاتح التطبيق الآن. خلك في هذي الصفحة، وأول ما يفتحه بيوصله طلبك.';
   },20000);
+}
+async function refetchGroupAsGuest(gid){
+  try{var fr=await db.from('groups').select('*').eq('id',gid).maybeSingle();return fr.data||null}catch(e){return null}
 }
 function enterAsGuest(g,gName){
   guestEntered=true;
@@ -4937,7 +4922,7 @@ function handleIncomingGuestKnock(data){
   var isMember=!!data.memberUser;
   var nextNum=(g.guest_counter||0)+1;
   var label=isMember?(data.memberName||data.memberUser):('Guest '+nextNum);
-  pendingGuestKnock={guestId:data.guestId,groupId:g.id,groupCode:g.code,groupName:g.name,guestNum:isMember?null:nextNum,guestName:label,memberUser:isMember?data.memberUser:null};
+  pendingGuestKnock={guestId:data.guestId,authId:data.authId||'',groupId:g.id,groupCode:g.code,groupName:g.name,guestNum:isMember?null:nextNum,guestName:label,memberUser:isMember?data.memberUser:null};
   $('gk-title').textContent=label+' يريد يدخل';
   $('gk-desc').textContent=isMember?(label+' من مستخدمي Our chat فتح رابط مجموعة "'+g.name+'". تسمح له يدخل؟'):('ضيف بدون حساب فتح رابط مجموعة "'+g.name+'". تسمح له يدخل؟');
   showModal('guestKnockModal');
@@ -4951,20 +4936,23 @@ async function approveGuestKnock(){
   if(!req)return;
   var key=req.groupCode+'_'+req.guestId;
   var memberName=req.memberUser||req.guestName;
-  approvedGuestsMap[key]=memberName;
   var g=myGroups.find(function(x){return sameId(x.id,req.groupId)});
-  if(g){
+  if(g&&req.memberUser){
     var mem=g.members||[];
     var updatedMembers=mem.indexOf(memberName)>=0?mem:mem.concat([memberName]);
-    var upd={members:updatedMembers};
-    if(!req.memberUser)upd.guest_counter=req.guestNum;
-    await db.from('groups').update(upd).eq('id',g.id);
-    if(!req.memberUser)g.guest_counter=req.guestNum;
+    var ur=await db.from('groups').update({members:updatedMembers}).eq('id',g.id);
+    if(ur.error){toast('تعذر علينا ندخله، جرب مرة ثانية.','err');return}
     g.members=updatedMembers;
+  }else if(g){
+    if(!req.authId){toast('الضيف يستخدم نسخة قديمة. خله يحدّث الصفحة ويطلب الدخول مرة ثانية.','err');return}
+    var ar=await db.rpc('approve_group_guest',{p_gid:String(g.id),p_auth:req.authId});
+    if(ar.error||!ar.data){toast('تعذر علينا ندخله، جرب مرة ثانية.','err');return}
+    memberName=ar.data;
   }
+  approvedGuestsMap[key]=memberName;
   var ch=tempRoomChannels[req.groupCode];
   if(ch)ch.send({type:'broadcast',event:'knock_reply',payload:{guestId:req.guestId,approved:true,guestName:memberName}});
-  toast('دخل '+req.guestName+' ✓','ok');
+  toast('دخل '+memberName+' ✓','ok');
   await loadGroups();await loadNames();
   refreshAllViews();updateActiveChatStatus();
 }
@@ -5546,7 +5534,7 @@ function sendOneOffSig(targetCode,data){
   });
 }
 async function triggerPushNotification(targetCode,customTitle){
-  try{await db.functions.invoke('send-call-push',{body:{target_code:targetCode,caller_name:customTitle||(me.name||me.user),caller_code:me.code}})}catch(e){}
+  try{await db.functions.invoke('notify',{body:{target_code:targetCode,title:customTitle||''}})}catch(e){}
 }
 function unlockRemoteAudio(){var ra=$('remoteAudio');if(ra){ra.muted=false;ra.volume=1.0;ra.play().catch(function(){})}}
 async function flushPendingIce(){
