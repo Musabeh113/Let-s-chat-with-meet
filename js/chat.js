@@ -42,7 +42,7 @@ function setupComposer(){
     if(raf)return;
     raf=requestAnimationFrame(function(){raf=0;updateJumpBtn();var cm=$('ctxMenu');if(!cm.classList.contains('hidden'))cm.classList.add('hidden')});
   },{passive:true});
-  setupLongPress();
+  setupLongPress();setupDoubleTapReact();
   updateMainAct();
 }
 function autoGrowComposer(){var ta=$('i-msg');if(!ta)return;ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight+2,140)+'px'}
@@ -471,7 +471,76 @@ function msgHTML(x,cont,isNew){
   var attrs=' data-id="'+esc(x.id)+'" data-type="'+esc(t)+'"'+(canDel?' data-del="1"':'')+(x._pending?' data-pending="1"':'')+(x._failed?' data-failed="1"':'');
   var tail=(x._pending||x._failed)?'':'<button type="button" class="dots-btn" onclick="showCtx(event,this.closest(\'.mwrap\'))" aria-label="خيارات الرسالة">'+ic('more','svg-ic-xs')+'</button>';
   if(x._failed)tail='<button type="button" class="fail-note" onclick="retrySend('+jsq(x.id)+')">لم يتم إرسال، اضغط هنا وأعد الإرسال</button>';
-  return '<div class="mwrap '+(mine?'me':'them')+(cont?' cont':'')+(isNew?' new':'')+'"'+attrs+'><div class="'+bcls+'">'+body+'</div>'+tail+'</div>';
+  var rx=reactsHTML(x);
+  return '<div class="mwrap '+(mine?'me':'them')+(cont?' cont':'')+(isNew?' new':'')+(rx?' has-react':'')+'"'+attrs+'><div class="'+bcls+'">'+body+'</div>'+tail+rx+'</div>';
+}
+
+/* ---------- Emoji reactions ---------- */
+var REACT_EMOJIS=['👍','❤️','😂','😮','😢','🙏'];
+var REACT_ALLOWED=REACT_EMOJIS.concat(['🔥','👏','🎉','😍']);
+function reactsOf(x){var r=x&&x.reactions;return (r&&typeof r==='object'&&!Array.isArray(r))?r:{}}
+function reactsHTML(x){
+  var r=reactsOf(x),keys=Object.keys(r);if(!keys.length)return '';
+  var counts={},order=[],mineE=me?r[me.user]:null;
+  keys.forEach(function(k){var e=r[k];if(REACT_ALLOWED.indexOf(e)<0)return;if(!counts[e]){counts[e]=0;order.push(e)}counts[e]++});
+  if(!order.length)return '';
+  order.sort(function(a,b){return counts[b]-counts[a]||REACT_ALLOWED.indexOf(a)-REACT_ALLOWED.indexOf(b)});
+  var total=order.reduce(function(n,e){return n+counts[e]},0);
+  return '<button type="button" class="reacts'+(mineE?' mine':'')+'" onclick="showReactors(this)" aria-label="التفاعلات">'
+    +order.slice(0,3).map(function(e){return '<span class="rx-e">'+esc(e)+'</span>'}).join('')
+    +(total>1?'<span class="rx-n">'+esc(arDigits(total))+'</span>':'')+'</button>';
+}
+function refreshReacts(id){
+  var el=msgEl(id),row=msgRows[id];if(!el||!row)return;
+  var old=el.querySelector(':scope > .reacts');if(old)old.remove();
+  var h=reactsHTML(row);
+  el.classList.toggle('has-react',!!h);
+  if(h)el.insertAdjacentHTML('beforeend',h);
+}
+async function doReact(id,emoji){
+  var row=msgRows[id];
+  if(!row||!me||isNaN(Number(id))||row._pending||row._failed)return;
+  var prev=reactsOf(row),next=Object.assign({},prev);
+  if(emoji&&prev[me.user]===emoji)emoji=null;
+  if(emoji)next[me.user]=emoji;else delete next[me.user];
+  row.reactions=next;refreshReacts(id);
+  if(emoji){var el=msgEl(id),b=el&&el.querySelector(':scope > .reacts');if(b){b.classList.remove('pop');void b.offsetWidth;b.classList.add('pop')}}
+  try{if(navigator.vibrate)navigator.vibrate(10)}catch(e){}
+  var r;
+  try{r=await db.rpc('react_message',{p_id:Number(id),p_emoji:emoji||null})}catch(e){r={error:e}}
+  var cur=msgRows[id];if(!cur)return;
+  if(r.error){cur.reactions=prev;refreshReacts(id);toast('ما قدرت أحفظ التفاعل، جرّب مرة ثانية','err');return}
+  if(r.data&&typeof r.data==='object'){cur.reactions=r.data;refreshReacts(id)}
+}
+function ctxReact(i){
+  $('ctxMenu').classList.add('hidden');
+  var w=ctxMsg;ctxMsg=null;
+  if(w&&REACT_EMOJIS[i])doReact(w.dataset.id,REACT_EMOJIS[i]);
+}
+function showReactors(btn){
+  var w=btn.closest('.mwrap'),row=w&&msgRows[w.dataset.id];if(!row)return;
+  var r=reactsOf(row),by={};
+  Object.keys(r).forEach(function(k){var e=r[k];if(REACT_ALLOWED.indexOf(e)<0)return;
+    var nm=(me&&k===me.user)?'أنت':(namesByUser[k]||k);(by[e]=by[e]||[]).push(nm)});
+  var lines=Object.keys(by).map(function(e){return e+' '+by[e].join('، ')});
+  if(!lines.length)return;
+  var mineE=me&&r[me.user];
+  toast(lines.join('  ·  '),'',mineE?{action:'شيل تفاعلي',onAction:function(){doReact(w.dataset.id,mineE)}}:undefined);
+}
+function setupDoubleTapReact(){
+  var box=$('msgs');if(!box)return;
+  var lastT=0,lastId=null;
+  box.addEventListener('click',function(e){
+    var b=e.target.closest('.bub');
+    if(!b||e.target.closest('a,button,video,.vplayer,.img-open,.story-quote'))return;
+    var w=b.closest('.mwrap');if(!w||w.dataset.pending||w.dataset.failed)return;
+    var now=Date.now(),id=w.dataset.id;
+    if(id===lastId&&now-lastT<350){lastT=0;lastId=null;var row=msgRows[id];
+      if(row&&!(me&&reactsOf(row)[me.user]==='❤️'))doReact(id,'❤️');
+      try{var s=window.getSelection&&window.getSelection();if(s&&s.removeAllRanges)s.removeAllRanges()}catch(x){}
+      return}
+    lastT=now;lastId=id;
+  });
 }
 function openStoryQuote(btn){
   if(!btn||btn.classList.contains('gone')||!btn.dataset.src)return;
@@ -603,6 +672,7 @@ function onMsgUpdate(row){
   if(old&&old.text===row.text&&old.attachment_url===row.attachment_url){
     var mt=el.querySelector('.meta');
     if(mt&&me&&row.from_user===me.user){var t=mt.querySelector('.tick');if(t)t.outerHTML=tickHTML(row)}
+    if(JSON.stringify(reactsOf(old))!==JSON.stringify(reactsOf(row)))refreshReacts(row.id);
     return;
   }
   el.outerHTML=msgHTML(row,el.classList.contains('cont'),false);
@@ -877,9 +947,12 @@ function showCtx(e,wrap){
   if(t==='video')items.push(['download','حفظ الفيديو','ctxSaveFile()','']);
   if(t==='file'||t==='voice')items.push(['download','تنزيل','ctxSaveFile()','']);
   if(wrap.dataset.del)items.push(['trash','حذف الرسالة','ctxDelete()','danger']);
-  if(!items.length)return;
-  var menu=$('ctxMenu');
-  menu.innerHTML=items.map(function(it){return '<button type="button" class="ctx-item '+it[3]+'" role="menuitem" onclick="'+it[2]+'">'+ic(it[0],'svg-ic-sm')+'<span>'+it[1]+'</span></button>'}).join('');
+  var canReact=!isNaN(Number(wrap.dataset.id))&&!!me;
+  if(!items.length&&!canReact)return;
+  var menu=$('ctxMenu'),myE=me?reactsOf(row)[me.user]:null;
+  menu.innerHTML=(canReact?'<div class="react-bar" role="group" aria-label="تفاعل">'+REACT_EMOJIS.map(function(e,i){
+      return '<button type="button" class="rb-e'+(myE===e?' on':'')+'" onclick="ctxReact('+i+')" aria-label="تفاعل '+e+'">'+e+'</button>'}).join('')+'</div>':'')
+    +items.map(function(it){return '<button type="button" class="ctx-item '+it[3]+'" role="menuitem" onclick="'+it[2]+'">'+ic(it[0],'svg-ic-sm')+'<span>'+it[1]+'</span></button>'}).join('');
   menu.classList.remove('hidden');
   var x=(e&&e.clientX)||window.innerWidth/2,y=(e&&e.clientY)||window.innerHeight/2;
   var mw=menu.offsetWidth||200,mh=menu.offsetHeight||120;
