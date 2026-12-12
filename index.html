@@ -4,6 +4,24 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#161c24" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Our chat: رسائل ومكالمات صوت وفيديو خاصة بالعائلة">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Our chat">
+<meta property="og:title" content="Our chat: رسائل ومكالمات لك ولأهلك">
+<meta property="og:description" content="رسائل نصية وصوتية ومكالمات صوت وفيديو في مكان واحد. ثلاث خانات فقط وتبدأ.">
+<meta property="og:url" content="https://musabeh113.github.io/Our-Chat/">
+<meta property="og:image" content="https://musabeh113.github.io/Our-Chat/og-image.png">
+<meta property="og:image:secure_url" content="https://musabeh113.github.io/Our-Chat/og-image.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="شعار Our chat مع وصف البرنامج">
+<meta property="og:locale" content="ar_AR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Our chat: رسائل ومكالمات لك ولأهلك">
+<meta name="twitter:description" content="رسائل نصية وصوتية ومكالمات صوت وفيديو في مكان واحد. ثلاث خانات فقط وتبدأ.">
+<meta name="twitter:image" content="https://musabeh113.github.io/Our-Chat/og-image.png">
+<link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Our chat">
@@ -843,16 +861,16 @@ details.edit-box[open] summary::after{content:'−'}
     <p class="lead">ثلاث خانات فقط وتبدأ.</p>
     <label for="i-nu">اسمك في التطبيق</label>
     <input id="i-nu" name="username" maxlength="24" placeholder="مثال: أحمد" autocomplete="username" autocapitalize="off" spellcheck="false">
-    <div class="field-hint">بهذا الاسم بتدخل، وعائلتك بيمافونه.</div>
+    <div class="field-hint">بهذا الاسم بتدخل، وبيعرفك فيه أهلك.</div>
     <label for="i-ne">البريد الإلكتروني (اختياري)</label>
     <input id="i-ne" type="email" dir="ltr" placeholder="name@example.com" autocomplete="email" inputmode="email">
-    <div class="field-hint">مهم: إذا ماذا أفعل إذا نسيت كلمة المرور؟ نرسل لك رقم استرجاع على هذا الإيميل.</div>
+    <div class="field-hint">مهم: إذا نسيت كلمة المرور، نرسل لك رقم استرجاع على هذا الإيميل.</div>
     <label for="i-np">كلمة المرور</label>
     <div class="pw-wrap">
       <input id="i-np" type="password" placeholder="٨ أحرف أو أرقام على الأقل" autocomplete="new-password">
       <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="إظهار كلمة المرور"><i data-ic="eye"></i></button>
     </div>
-    <div class="field-hint">اختر شي تتذكره. اضغط العين لكي تماف اللي كتبته.</div>
+    <div class="field-hint">اختر شي تتذكره. اضغط العين لكي تشوف اللي كتبته.</div>
     <div class="msg" id="m-signup" role="alert"></div>
     <button type="submit" class="m-btn lg full" id="btnSignup"><i data-ic="check"></i><span>إنشاء الحساب والدخول</span></button>
     <button type="button" class="m-btn ghost full" onclick="pg('welcome')"><i data-ic="back" data-c="svg-ic-sm"></i><span>رجوع</span></button>
@@ -867,7 +885,7 @@ details.edit-box[open] summary::after{content:'−'}
       <input id="i-lp" type="password" placeholder="••••••••" autocomplete="current-password">
       <button type="button" class="pw-eye" onclick="togglePw(this)" aria-label="إظهار كلمة المرور"><i data-ic="eye"></i></button>
     </div>
-    <div style="text-align:left"><button type="button" class="forgot-link" onclick="openForgotPg()">ماذا أفعل إذا نسيت كلمة المرور؟؟</button></div>
+    <div style="text-align:left"><button type="button" class="forgot-link" onclick="openForgotPg()">نسيت كلمة المرور؟</button></div>
     <div class="msg" id="m-login" role="alert"></div>
     <button type="submit" class="m-btn lg full" id="btnLogin"><i data-ic="login"></i><span>دخول</span></button>
     <button type="button" class="m-btn ghost full" onclick="pg('welcome')"><i data-ic="back" data-c="svg-ic-sm"></i><span>رجوع</span></button>
@@ -1191,7 +1209,7 @@ details.edit-box[open] summary::after{content:'−'}
       <details><summary>كيف أرسل رسالة صوتية؟</summary><p>اضغط زر المايك مرة وحدة وتكلم، وبعدها اضغط (إرسال). إذا غيرت رأيك اضغط (إلغاء).</p></details>
       <details><summary>لماذا لا يصدر هاتفي رنيناً عند ورود مكالمة؟</summary><p>افتح (حسابي) واضغط (شغّل التنبيهات ورنين المكالمات) ووافق على الإذن. في الآيفون لازم تثبت التطبيق على الشاشة الرئيسية أول: من Safari اضغط زر المشاركة ثم (إضافة إلى الشاشة الرئيسية).</p></details>
       <details><summary>الطرف الثاني ما يسمعني أو ما يراني</summary><p>غالباً المتصفح ما عنده إذن للمايك أو الكاميرا. اضغط علامة القفل جنب رابط الموقع واختر (سماح) للمايك والكاميرا، وحدّث الصفحة. وتأكد إن لا يوجد برنامج ثاني يستخدم المايك.</p></details>
-      <details><summary>ماذا أفعل إذا نسيت كلمة المرور؟</summary><p>من صفحة الدخول اضغط (ماذا أفعل إذا نسيت كلمة المرور؟؟) واكتب اسمك وإيميلك، ونرسل لك رقم. لازم يكون إيميلك محفوظ في حسابك، فاحفظه من الآن في (حسابي).</p></details>
+      <details><summary>ماذا أفعل إذا نسيت كلمة المرور؟</summary><p>من صفحة الدخول اضغط (نسيت كلمة المرور؟) واكتب اسمك وإيميلك، ونرسل لك رقم. لازم يكون إيميلك محفوظ في حسابك، فاحفظه من الآن في (حسابي).</p></details>
       <details><summary>ما الفرق بين المجموعة الدائمة والمجموعة المؤقتة؟</summary><p>الدائمة تبقى لين تحذفها. المؤقتة تنحذف هي وكل رسايلها تلقائياً بعد الوقت اللي تختاره، وتقدر ترسل رابطها لأي أحد يطلب الدخول.</p></details>
       <details><summary>النص صغير ويصعب قراءته، ماذا أفعل؟</summary><p>من (حسابي) ← (حجم الخط) اختر (كبير) أو (أكبر).</p></details>
     </div>
@@ -2115,7 +2133,7 @@ async function doLogin(btn){
   if(!p){m.textContent='اكتب كلمة المرور.';$('i-lp').focus();return}
   setBusy(btn,true,'جاري الدخول…');
   var netMsg='تعذر علينا نتصل بالإنترنت. تأكد من الشبكة وجرب مرة ثانية.';
-  var wrongMsg='كلمة المرور غلط. جرب مرة ثانية، أو اضغط (ماذا أفعل إذا نسيت كلمة المرور؟).';
+  var wrongMsg='كلمة المرور غلط. جرب مرة ثانية، أو اضغط (نسيت كلمة المرور؟).';
   try{
     var lk=await db.rpc('login_lookup',{p_user:u});
     if(lk.error){m.textContent=netMsg;return}
@@ -2930,7 +2948,7 @@ function notifyIncoming(m){
   }else{
     try{
       if('Notification' in window&&Notification.permission==='granted'){
-        var n=new Notification(title,{body:body.slice(0,140),tag:m.chat_id});
+        var n=new Notification(title,{body:body.slice(0,140),tag:m.chat_id,icon:'./icons/icon-192.png'});
         n.onclick=function(){try{window.focus()}catch(e){}open();n.close()};
       }
     }catch(e){}
@@ -5663,7 +5681,7 @@ async function handleSig(data){
     window._pendOffer=data;
     try{
       if(document.visibilityState!=='visible'&&'Notification' in window&&Notification.permission==='granted'){
-        incomingNotif=new Notification((data.fromName||'')+' يتصل فيك',{body:'اضغط لكي ترد',tag:'call',requireInteraction:true});
+        incomingNotif=new Notification((data.fromName||'')+' يتصل فيك',{body:'اضغط لكي ترد',tag:'call',requireInteraction:true,icon:'./icons/icon-192.png'});
         incomingNotif.onclick=function(){try{window.focus()}catch(e){}incomingNotif.close()};
       }
     }catch(e){}
