@@ -522,6 +522,8 @@ var gmRingInterval = null;
 var gmRingLeftSec = 60;
 var gmRingingCode = null;
 var gmPendingInvite = null;
+var gmInviteTimer = null;   /* stops an unanswered incoming game invite from ringing for ever */
+var gmInviteOpen = null;    /* the invite whose dialog is on screen now */
 var activeGameSessionId = null;
 
 function gameTitleById(id){
@@ -940,13 +942,25 @@ if(typeof modalHooks !== 'undefined'){
 /* =========================================================
    Incoming Realtime Signals for All 3 Games
    ========================================================= */
+/* Close an incoming game invite that is still ringing: stop the sound, close its dialog, say it was missed */
+function gmEndIncomingInvite(sessId, msg){
+  if(!gmPendingInvite || (sessId && gmPendingInvite.sessionId !== sessId)) return;
+  gmPendingInvite = null;
+  clearTimeout(gmInviteTimer); gmInviteTimer = null;
+  if(gmInviteOpen && typeof dlgAnswer === 'function'){ gmInviteOpen = null; dlgAnswer(false); }
+  if(typeof stopRingtone === 'function') stopRingtone();
+  if(msg) toast(msg, 'err');
+}
 var _origHandleSigGames = typeof handleSig === 'function' ? handleSig : null;
 handleSig = async function(data){
   if(data && data.type === 'game_invite'){
     gmPendingInvite = data;
+    gmInviteOpen = data;
     var gName = gameTitleById(data.game || 'xo');
     if(typeof startRingtone === 'function') startRingtone(true);
     var fromNm = (data.fromCode && namesByCode[data.fromCode]) || data.fromName || 'صديق';
+    clearTimeout(gmInviteTimer);
+    gmInviteTimer = setTimeout(function(){ gmEndIncomingInvite(data.sessionId, 'فاتتك دعوة لعب ' + gName + ' من ' + fromNm); }, 60000);
     var ok = await uiConfirm(
       data.challenge ? (fromNm + ' قبل تحديك 🎮') : ('دعوة لعبة ' + gName),
       data.challenge ? ('جاهز يلعب معك ' + gName + ' الحين. تبدأون؟') : (fromNm + ' يدعوك للعب ' + gName + '. هل تريد القبول؟'),
@@ -954,7 +968,10 @@ handleSig = async function(data){
       false,
       'forum'
     );
+    if(gmInviteOpen === data){ gmInviteOpen = null; clearTimeout(gmInviteTimer); }
     if(typeof stopRingtone === 'function') stopRingtone();
+    /* Tell this account's other open copies (say the app and a browser tab) to stop ringing */
+    if(gmPendingInvite === data && me && me.code) sendOneOffSig(me.code, {type: 'game_invite_answered', sessionId: data.sessionId});
     if(ok && gmPendingInvite){
       var inv = gmPendingInvite; gmPendingInvite = null;
       activeGameSessionId = inv.sessionId;
@@ -964,6 +981,16 @@ handleSig = async function(data){
       var inv2 = gmPendingInvite; gmPendingInvite = null;
       sendOneOffSig(inv2.fromCode, {type: 'game_decline', sessionId: inv2.sessionId});
     }
+    return;
+  }
+  /* The friend who invited us stopped ringing, or their minute ran out */
+  if(data && data.type === 'game_invite_answered'){
+    if(me && data.fromCode === me.code) gmEndIncomingInvite(data.sessionId, '');
+    return;
+  }
+  if(data && (data.type === 'game_ring_cancel' || data.type === 'game_ring_timeout')){
+    var whoNm = (data.fromCode && namesByCode[data.fromCode]) || data.fromName || 'صديق';
+    gmEndIncomingInvite(data.sessionId, 'فاتتك دعوة لعب من ' + whoNm);
     return;
   }
   if(data && data.type === 'game_accept'){
