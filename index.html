@@ -1899,7 +1899,7 @@ function setSoundPref(on){lsSet('ui_sound',on?'1':'0');if(on)playMsgSound()}
 /* =========================================================
    Boot
    ========================================================= */
-var APP_BUILD_VER='2026-12-12-v6';
+var APP_BUILD_VER='2026-12-12-v7';
 async function forceClearAppCachesAndReload(){
   try{
     if('caches' in window){
@@ -2255,7 +2255,7 @@ async function enter(){
   try{sess=(await db.auth.getSession()).data.session}catch(e){sess=null}
   if(!sess||(sess.user&&sess.user.is_anonymous)){lsDel('fu');showAuth();return}
   currentAccessToken=sess.access_token;
-  try{r=await db.from('accounts').select('*').eq('auth_id',sess.user.id).maybeSingle()}catch(e){r={error:e}}
+  r=await fetchMyAccount(sess.user.id);
   if(r.error){showSplashError('تعذر علينا نتصل بالإنترنت. تأكد من الشبكة واضغط (إعادة المحاولة).',function(){enter()});return}
   if(!r.data){lsDel('fu');try{await db.auth.signOut()}catch(e){}showAuth();toast('لم نعثر على حسابك، سجّل دخولك مرة ثانية.','err');return}
   me=r.data;myFriends=me.friends||[];
@@ -2282,13 +2282,13 @@ async function enter(){
     setupTempRoomsListeners();
     startTempGroupsMonitor();
     await handleStartupParams();
-    Promise.all([loadAvatarsFromStorage(),loadNicknames(),loadChatMeta()]).then(function(){
+    Promise.all([loadNicknames(),loadChatMeta()]).then(function(){
       applyAllNicknameOverlays();refreshMyAvatarUI();refreshAllViews();startGlobalUnreadSub();
     },function(){});
     return;
   }
   try{
-    await Promise.all([loadAvatarsFromStorage(),loadGroups(),loadNicknames()]);
+    await Promise.all([loadGroups(),loadNicknames()]);
     await Promise.all([loadNames(),loadChatMeta()]);
     applyAllNicknameOverlays();
   }catch(e){}
@@ -2386,7 +2386,7 @@ function rememberAccount(a){
   if(a.code){
     realNamesByCode[a.code]=nm;
     userByCode[a.code]=a.user;codeByUser[a.user]=a.code;
-    if(a.last_seen)lastSeenByCode[a.code]=a.last_seen;
+    if(a.last_seen){lastSeenByCode[a.code]=a.last_seen;recomputeOnline()}
     if(a.avatar_url)avatarsByCode[a.code]=a.avatar_url;
     if(typeof a.frame_style==='string')framesByCode[a.code]=normalizeFrameStyle(a.frame_style);
     syncDisplayNameForCode(a.code);
@@ -2418,12 +2418,21 @@ async function loadGroups(){
   }
   myGroups=valid;
 }
+/* Accounts: others' rows show only these columns. Your own full row comes from my_account(). */
+var ACC_COLS='user,name,code,avatar_url,frame_style,last_seen';
+async function fetchMyAccount(authId){
+  var r;
+  try{r=await db.rpc('my_account')}catch(e){r={error:e}}
+  if(r&&!r.error){var row=Array.isArray(r.data)?r.data[0]:r.data;return {data:row||null}}
+  // Older database without my_account(): read the row directly.
+  try{return await db.from('accounts').select('*').eq('auth_id',authId).maybeSingle()}catch(e){return {error:e}}
+}
 async function loadNames(){
   if(!me)return;
   var codes=myFriends.filter(function(c){return !!c});
   if(codes.length){
     try{
-      var r=await db.from('accounts').select('*').in('code',codes);
+      var r=await db.from('accounts').select(ACC_COLS).in('code',codes);
       var found={};
       (r.data||[]).forEach(function(a){found[a.code]=1;rememberAccount(a)});
       codes.forEach(function(c){if(!found[c]&&!namesByCode[c])namesByCode[c]='صديق'});
@@ -2438,25 +2447,13 @@ async function loadNames(){
   });
   if(users.length){
     try{
-      var r2=await db.from('accounts').select('*').in('user',users);
+      var r2=await db.from('accounts').select(ACC_COLS).in('user',users);
       var f2={};
       (r2.data||[]).forEach(function(a){f2[a.user]=1;rememberAccount(a)});
       users.forEach(function(mu){if(!f2[mu]&&!namesByUser[mu])namesByUser[mu]=mu});
     }catch(e){}
   }
 }
-async function loadAvatarsFromStorage(){
-  try{
-    var res=await db.storage.from('chat-media').list('avatars',{limit:200,sortBy:{column:'created_at',order:'desc'}});
-    if(res.data){
-      res.data.forEach(function(f){
-        var code=String(f.name||'').split('_')[0];
-        if(code&&!avatarsByCode[code])avatarsByCode[code]=db.storage.from('chat-media').getPublicUrl('avatars/'+f.name).data.publicUrl;
-      });
-    }
-  }catch(e){}
-}
-
 /* ---------- Unread, previews ---------- */
 function cid(a,b){return[a,b].sort().join('_')}
 function allMyChatIds(){
@@ -2792,13 +2789,27 @@ function renderRooms(){
 }
 
 /* ---------- Presence ---------- */
+/* Online status: someone you know counts as online while their app keeps stamping last_seen
+   (every 25 seconds while it is open). Only friends and group mates' rows reach this page. */
+var ONLINE_WINDOW_MS=75000;
+function recomputeOnline(){
+  var now=serverNow(),next={};
+  Object.keys(lastSeenByCode).forEach(function(k){
+    var t=new Date(lastSeenByCode[k]).getTime();
+    if(!isNaN(t)&&Math.abs(now-t)<ONLINE_WINDOW_MS)next[k]=true;
+  });
+  if(me&&me.code&&!isGuestMode)next[me.code]=true;
+  var changed=Object.keys(next).length!==Object.keys(onlineCodes).length||Object.keys(next).some(function(k){return !onlineCodes[k]});
+  onlineCodes=next;
+  return changed;
+}
 function formatPresence(code){
   if(onlineCodes[code])return {text:'متصل الآن',online:true};
   var iso=lastSeenByCode[code];
   if(!iso)return {text:'غير متصل',online:false};
   var ts=new Date(iso).getTime();
   if(isNaN(ts))return {text:'غير متصل',online:false};
-  var diffSec=Math.max(0,Math.floor((Date.now()-ts)/1000));
+  var diffSec=Math.max(0,Math.floor((serverNow()-ts)/1000));
   if(diffSec<60)return {text:'آخر ظهور قبل قليل',online:false};
   var diffMin=Math.floor(diffSec/60);
   if(diffMin<60){
@@ -2819,9 +2830,35 @@ function formatPresence(code){
   try{return {text:'آخر ظهور '+new Date(ts).toLocaleDateString('ar-EG',{month:'short',day:'numeric'}),online:false}}
   catch(e){return {text:'غير متصل',online:false}}
 }
+var serverClockOffset=0,refreshMeTimer=null;
+function serverNow(){return Date.now()+serverClockOffset}
 async function pingPresence(){
   if(!me||!db||isGuestMode)return;
-  try{await db.from('accounts').update({last_seen:new Date().toISOString()}).eq('user',me.user)}catch(e){}
+  try{
+    var sent=Date.now();
+    var r=await db.from('accounts').update({last_seen:new Date().toISOString()}).eq('user',me.user).select('last_seen').maybeSingle();
+    if(r&&r.data&&r.data.last_seen){
+      var t=new Date(r.data.last_seen).getTime();
+      if(!isNaN(t))serverClockOffset=t-Math.round((sent+Date.now())/2);
+    }
+  }catch(e){}
+}
+function refreshMeSoon(){
+  if(refreshMeTimer)return;
+  refreshMeTimer=setTimeout(async function(){
+    refreshMeTimer=null;
+    if(!me)return;
+    var before=myFriends.length,res=await fetchMyAccount(me.auth_id);
+    if(!res||!res.data||!me)return;
+    var em=me.email;me=res.data;me.email=em;myFriends=me.friends||[];
+    if(myFriends.length===before)return;
+    await loadNames();
+    var newest=myFriends[myFriends.length-1];
+    if(myFriends.length>before&&!(recentSelfAdds[newest]&&Date.now()-recentSelfAdds[newest]<20000)){
+      toast((namesByCode[newest]||'شخص جديد')+' أضافك عنده 🎉','ok',{action:'دردش',onAction:function(){openChat(newest)}});
+    }
+    loadChatMeta().then(refreshAllViews);
+  },800);
 }
 function setupPresence(){
   if(presenceCh){db.removeChannel(presenceCh);presenceCh=null}
@@ -2830,33 +2867,10 @@ function setupPresence(){
   if(!me||!me.code||isGuestMode)return;
   pingPresence();
   presenceTimer=setInterval(function(){if(document.visibilityState==='visible')pingPresence()},25000);
-  presenceCh=db.channel('global_online_room',{config:{presence:{key:me.code}}});
-  presenceCh
-    .on('presence',{event:'sync'},function(){
-      var state=presenceCh.presenceState(),prevOnline=Object.assign({},onlineCodes);
-      onlineCodes={};
-      Object.keys(state).forEach(function(k){
-        if(state[k]&&state[k].length>0){
-          onlineCodes[k]=true;
-          var info=state[k][0];
-          if(info&&info.avatar)avatarsByCode[k]=info.avatar;
-          if(info&&typeof info.frame==='string')framesByCode[k]=normalizeFrameStyle(info.frame);
-        }
-      });
-      Object.keys(prevOnline).forEach(function(k){if(!onlineCodes[k])lastSeenByCode[k]=new Date().toISOString()});
-      refreshAllViews();
-      updateActiveChatStatus();
-    })
-    .on('presence',{event:'leave'},function(p){
-      if(p&&p.key){delete onlineCodes[p.key];lastSeenByCode[p.key]=new Date().toISOString();refreshAllViews();updateActiveChatStatus()}
-    })
-    .subscribe(async function(status){
-      if(status==='SUBSCRIBED'){
-        try{await presenceCh.track({code:me.code,user:me.user,avatar:avatarsByCode[me.code]||'',frame:getFrameStyle(me.code),at:new Date().toISOString()})}catch(e){}
-      }
-    });
+  recomputeOnline();
   uiStatusTimer=setInterval(function(){
     if(document.visibilityState!=='visible')return;
+    recomputeOnline();
     if(currentTab==='chats')renderChatSidebar();else if(currentTab==='friends')renderFriends();else renderRooms();
     updateActiveChatStatus();
   },20000);
@@ -2896,11 +2910,19 @@ async function resyncAfterGap(){
 function startSubs(u){
   subs.forEach(function(c){db.removeChannel(c)});subs=[];
   var c1=db.channel('acc_'+u).on('postgres_changes',{event:'UPDATE',schema:'public',table:'accounts',filter:'user=eq.'+u},function(p){
-    if(!p.new)return;
-    var before=myFriends.length;
-    me=p.new;myFriends=p.new.friends||[];
+    if(!p.new||!me)return;
+    var before=myFriends.length,beforeKey=JSON.stringify(myFriends);
+    // The live update carries only the public columns, so read your own full row again.
+    var got=('friends' in p.new)?Promise.resolve({data:p.new}):fetchMyAccount(me.auth_id);
+    got.then(function(res){
+    if(!res||!res.data||!me)return 'skip';
+    var em=me.email;
+    me=res.data;me.email=em;myFriends=me.friends||[];
     rememberAccount(me);
-    loadNames().then(function(){
+    if(JSON.stringify(myFriends)===beforeKey){refreshMyAvatarUI();return 'skip'}
+    return loadNames();
+    }).then(function(st){
+    if(!me||st==='skip')return;
       var newest=myFriends[myFriends.length-1];
       if(myFriends.length>before&&!(recentSelfAdds[newest]&&Date.now()-recentSelfAdds[newest]<20000)){
         toast((namesByCode[newest]||'شخص جديد')+' أضافك عنده 🎉','ok',{action:'دردش',onAction:function(){openChat(newest)}});
@@ -2909,6 +2931,7 @@ function startSubs(u){
     });
   }).subscribe();
   var c2=db.channel('acc_all_seen').on('postgres_changes',{event:'UPDATE',schema:'public',table:'accounts'},function(p){
+    if(p.new&&p.new.code&&me&&p.new.code!==me.code&&myFriends.indexOf(p.new.code)<0&&!codeByUser[p.new.user]&&!('friends' in p.new))refreshMeSoon();
     if(p.new&&p.new.code&&(myFriends.indexOf(p.new.code)>=0||p.new.code===me.code||codeByUser[p.new.user])){
       rememberAccount(p.new);
       renderChatSidebarSoon();
@@ -3333,7 +3356,7 @@ async function openChat(code){
   listenMsgs();
   focusComposerIfDesktop();
   try{
-    var r=await db.from('accounts').select('*').eq('code',code).maybeSingle();
+    var r=await db.from('accounts').select(ACC_COLS).eq('code',code).maybeSingle();
     if(r.data&&activeFCode===code){
       rememberAccount(r.data);
       av.src=getAvatar(code);
@@ -4274,14 +4297,14 @@ async function addFriend(){
   }
   setBusy(btn,true,'نضيفه…');
   try{
-    var r=await db.from('accounts').select('*').eq('code',c).maybeSingle();
-    if(r.error){m.textContent='تعذر علينا نتصل بالإنترنت، جرب مرة ثانية.';return}
-    if(!r.data){m.textContent='لم نعثر على أحد بهذا الكود. تأكد من الحروف والأرقام (مثال: FAM-AB12C).';return}
     var nf=myFriends.concat([c]);
     recentSelfAdds[c]=Date.now();
     myFriends=nf;
     var u1=await db.rpc('add_friend',{p_code:c});
     if(u1.error){myFriends=myFriends.filter(function(x){return x!==c});m.textContent='لم تتم الإضافة، جرب مرة ثانية.';return}
+    var added=Array.isArray(u1.data)?u1.data[0]:u1.data;
+    if(!added){myFriends=myFriends.filter(function(x){return x!==c});delete recentSelfAdds[c];m.textContent='لم نعثر على أحد بهذا الكود. تأكد من الحروف والأرقام (مثال: FAM-AB12C).';return}
+    var r={data:added};
     rememberAccount(r.data);
     $('i-fc').value='';
     var nm=r.data.name||r.data.user;
@@ -4901,7 +4924,7 @@ function enterAsGuest(g,gName){
     }).subscribe();
   subs=[cDel];
   (g.members||[]).forEach(function(mu){namesByUser[mu]=mu});
-  db.from('accounts').select('*').in('user',(g.members||[]).filter(function(mu){return !isGuestName(mu)})).then(function(res){
+  db.from('accounts').select(ACC_COLS).in('user',(g.members||[]).filter(function(mu){return !isGuestName(mu)})).then(function(res){
     (res.data||[]).forEach(rememberAccount);updateActiveChatStatus();
   },function(){});
   openGroup(g.id);
