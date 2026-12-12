@@ -261,9 +261,13 @@ function svToggleViewers(){
   svPause(true);
 }
 function svReply(){
-  var c=svState&&svState.code;if(!c)return;
+  var s=svState,c=s&&s.code;if(!c)return;
+  var it=s.list[s.idx],url=it&&it.url;
   closeStoryViewer();
-  setTimeout(function(){openChat(c)},60);
+  setTimeout(async function(){
+    try{await openChat(c)}catch(e){}
+    if(url&&typeof setStoryReply==='function')setStoryReply(c,url);
+  },60);
 }
 async function svDelete(){
   var s=svState;if(!s)return;

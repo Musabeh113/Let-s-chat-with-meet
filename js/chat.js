@@ -72,6 +72,21 @@ function leaveCurrentChatState(){
   typingUsers={};clearTimeout(typingTimer);
   newBelowCount=0;$('jumpBtn').classList.add('hidden');
   if(msgSub){db.removeChannel(msgSub);msgSub=null}
+  clearStoryReply();
+}
+/* Replying to a friend's story: a small picture of the story sits above the box until you send */
+var pendingStoryReply=null;
+function setStoryReply(code,url){
+  if(!code||!url||!activeChat||!me||activeChat!==cid(me.code,code))return;
+  pendingStoryReply={code:code,url:url};
+  var img=$('srImg');img.onerror=function(){img.onerror=null;img.removeAttribute('src')};img.src=url;
+  $('srName').textContent='رد على حالة '+(namesByCode[code]||'صديقك');
+  $('storyReplyBar').classList.remove('hidden');
+  setTimeout(function(){try{$('i-msg').focus()}catch(e){}},80);
+}
+function clearStoryReply(){
+  pendingStoryReply=null;
+  var b=$('storyReplyBar');if(b)b.classList.add('hidden');
 }
 function showChatPane(){
   if(!isGuestMode)switchTab('chats');
@@ -438,6 +453,12 @@ function msgHTML(x,cont,isNew){
       +(x.text?'<div class="cap"><span class="txt">'+linkifyText(x.text)+'</span><span class="meta-sp"></span></div>':'<div style="height:20px"></div>')+meta;
   }else if(t==='file'&&url){
     body=sender+'<a class="file-chip" href="'+esc(url)+'" target="_blank" rel="noopener">'+ic('file','svg-ic-sm')+'<span>'+esc(x.text||'ملف مرفق')+'</span></a><span class="meta-sp"></span>'+meta;
+  }else if(t==='story_reply'){
+    var owner=mine?(namesByCode[activeFCode]||'صديقك'):'';
+    body=sender+'<button type="button" class="story-quote" onclick="openStoryQuote(this)" data-src="'+esc(url)+'" aria-label="الحالة اللي انرد عليها">'
+      +(url?'<img src="'+esc(url)+'" alt="" loading="lazy" onerror="this.closest(\'.story-quote\').classList.add(\'gone\')">':'')
+      +'<span class="sq-txt"><b>'+esc(mine?('رد على حالة '+owner):'رد على حالتك')+'</b><small class="sq-gone">الحالة انتهت</small></span></button>'
+      +'<span class="txt">'+linkifyText(String(x.text||''))+'</span><span class="meta-sp"></span>'+meta;
   }else if(t==='voice'&&url){
     bcls+=' voice-bub';
     body=sender+voicePlayerHTML(x)+meta;
@@ -451,6 +472,10 @@ function msgHTML(x,cont,isNew){
   var tail=(x._pending||x._failed)?'':'<button type="button" class="dots-btn" onclick="showCtx(event,this.closest(\'.mwrap\'))" aria-label="خيارات الرسالة">'+ic('more','svg-ic-xs')+'</button>';
   if(x._failed)tail='<button type="button" class="fail-note" onclick="retrySend('+jsq(x.id)+')">لم يتم إرسال، اضغط هنا وأعد الإرسال</button>';
   return '<div class="mwrap '+(mine?'me':'them')+(cont?' cont':'')+(isNew?' new':'')+'"'+attrs+'><div class="'+bcls+'">'+body+'</div>'+tail+'</div>';
+}
+function openStoryQuote(btn){
+  if(!btn||btn.classList.contains('gone')||!btn.dataset.src)return;
+  openLightbox(btn);
 }
 function callLogHTML(x){
   var info=callInfo(x),title,btn='';
@@ -540,7 +565,7 @@ function findPendingMatch(row){
   for(var i=0;i<keys.length;i++){
     var p=pendingPayloads[keys[i]];
     if(p.adopted||p.failed||p.chat!==row.chat_id)continue;
-    if(p.kind==='text'&&row.msg_type==='text'&&p.text===row.text)return keys[i];
+    if(p.kind==='text'&&(row.msg_type==='text'||row.msg_type==='story_reply')&&p.text===row.text)return keys[i];
     if(p.kind!=='text'&&p.url&&p.url===row.attachment_url)return keys[i];
   }
   return null;
@@ -625,7 +650,7 @@ function retrySend(tmpId){
   delete pendingPayloads[tmpId];
   var el=msgEl(tmpId);if(el)el.remove();
   delete msgRows[tmpId];recomputeLastRow();
-  if(p.kind==='text')sendTextMessage(p.text,p.chat);
+  if(p.kind==='text')sendTextMessage(p.text,p.chat,p.storyUrl);
   else if(p.kind==='file')sendOneFile(p.file,p.chat);
   else if(p.kind==='voice')uploadVoice(p.blob,p.dur,p.chat,p.mime);
 }
@@ -638,19 +663,24 @@ function send(){
   el.value='';autoGrowComposer();updateMainAct();clearDraft();hideEmoji();dismissChatFirstHint();
   lastTypingSent=0;
   if(typeof window.onBeforeSendText==='function'&&window.onBeforeSendText(v,activeChat)===true)return;
+  var sr=pendingStoryReply;
+  if(sr&&me&&activeChat===cid(me.code,sr.code)){clearStoryReply();sendTextMessage(v,null,sr.url);return}
   sendTextMessage(v);
 }
-async function sendTextMessage(v,chatId){
+async function sendTextMessage(v,chatId,storyUrl){
   chatId=chatId||activeChat;
   if(!v||!chatId||!me)return;
-  var tmpId=newTmpId();
-  var row={id:tmpId,chat_id:chatId,from_user:me.user,text:v,msg_type:'text',delivered:false,created_at:new Date().toISOString(),_pending:true};
-  pendingPayloads[tmpId]={kind:'text',text:v,chat:chatId};
+  var tmpId=newTmpId(),mType=storyUrl?'story_reply':'text';
+  var row={id:tmpId,chat_id:chatId,from_user:me.user,text:v,msg_type:mType,delivered:false,created_at:new Date().toISOString(),_pending:true};
+  if(storyUrl)row.attachment_url=storyUrl;
+  pendingPayloads[tmpId]={kind:'text',text:v,chat:chatId,storyUrl:storyUrl||''};
   if(chatId===activeChat)appendMsg(row,true);
   if(navigator.onLine===false){markFailed(tmpId,false);return}
   pingPresence();
   var ins;
-  try{ins=await db.from('messages').insert({chat_id:chatId,from_user:me.user,text:v,delivered:false,msg_type:'text'}).select().single()}catch(e){ins={error:e}}
+  var insRow={chat_id:chatId,from_user:me.user,text:v,delivered:false,msg_type:mType};
+  if(storyUrl)insRow.attachment_url=storyUrl;
+  try{ins=await db.from('messages').insert(insRow).select().single()}catch(e){ins={error:e}}
   if(!pendingPayloads[tmpId])return;
   if(ins.error||!ins.data){markFailed(tmpId);return}
   resolvePending(tmpId,ins.data);
@@ -842,7 +872,7 @@ function showCtx(e,wrap){
   if(!wrap||wrap.dataset.pending||wrap.dataset.failed)return;
   ctxMsg=wrap;
   var row=msgRows[wrap.dataset.id]||{},t=wrap.dataset.type||'text',items=[];
-  if((t==='text'||t==='image')&&row.text)items.push(['copy','نسخ الكلام','ctxCopy()','']);
+  if((t==='text'||t==='image'||t==='story_reply')&&row.text)items.push(['copy','نسخ الكلام','ctxCopy()','']);
   if(t==='image')items.push(['download','حفظ الصورة','ctxSaveFile()','']);
   if(t==='video')items.push(['download','حفظ الفيديو','ctxSaveFile()','']);
   if(t==='file'||t==='voice')items.push(['download','تنزيل','ctxSaveFile()','']);
