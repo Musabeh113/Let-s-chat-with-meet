@@ -1134,19 +1134,42 @@ function drawXoWinLine(line, winner){
   var svg = $('xoWinSvg');
   if(!svg) return;
   if(!line || line.length !== 3){ svg.innerHTML = ''; return; }
-  var centers = [
-    [48,48],[150,48],[252,48],
-    [48,150],[150,150],[252,150],
-    [48,252],[150,252],[252,252]
-  ];
-  var p1 = centers[line[0]], p2 = centers[line[2]];
+  // Take the line's ends from where the winning cells really are on screen,
+  // so it matches the highlighted cells in right-to-left and left-to-right layouts.
+  var w = 300, h = 300, p1 = null, p2 = null;
+  var board = $('xoBoard'), cells = board ? board.children : null;
+  var wrap = svg.parentNode;
+  if(cells && cells.length === 9 && wrap && wrap.getBoundingClientRect){
+    var wr = wrap.getBoundingClientRect();
+    var c1 = cells[line[0]].getBoundingClientRect(), c2 = cells[line[2]].getBoundingClientRect();
+    if(wr.width > 0 && wr.height > 0 && c1.width > 0 && c2.width > 0){
+      w = wr.width; h = wr.height;
+      p1 = [c1.left - wr.left + c1.width/2, c1.top - wr.top + c1.height/2];
+      p2 = [c2.left - wr.left + c2.width/2, c2.top - wr.top + c2.height/2];
+    }
+  }
+  if(!p1){
+    // Board not laid out yet: use the fixed grid, mirrored when the board runs right to left.
+    var centers = [
+      [48,48],[150,48],[252,48],
+      [48,150],[150,150],[252,150],
+      [48,252],[150,252],[252,252]
+    ];
+    var rtl = false;
+    try{ rtl = !!board && getComputedStyle(board).direction === 'rtl'; }catch(e){}
+    p1 = centers[line[0]].slice(); p2 = centers[line[2]].slice();
+    if(rtl){ p1[0] = 300 - p1[0]; p2[0] = 300 - p2[0]; }
+  }
+  svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
   var dx = p2[0] - p1[0], dy = p2[1] - p1[1];
   var len = Math.sqrt(dx*dx + dy*dy) || 1;
-  var ext = 24;
+  var ext = 24 * (w / 300);
   var x1 = p1[0] - (dx/len)*ext, y1 = p1[1] - (dy/len)*ext;
   var x2 = p2[0] + (dx/len)*ext, y2 = p2[1] + (dy/len)*ext;
+  var total = Math.ceil(len + 2*ext) + 2;
   var strokeColor = (winner === 'X') ? '#1a5fd0' : '#c9302c';
-  svg.innerHTML = '<line class="xo-win-line" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+strokeColor+'"></line>';
+  svg.innerHTML = '<line class="xo-win-line" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+strokeColor+'"'
+    + ' style="stroke-dasharray:'+total+';stroke-dashoffset:'+total+'"></line>';
 }
 
 function renderXoBoard(){
