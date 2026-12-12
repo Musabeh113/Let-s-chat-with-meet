@@ -968,6 +968,9 @@ handleSig = async function(data){
   /* XO signals */
   if(data && data.type === 'game_move'){
     if(xoMode === 'friend' && xoGameSessionId && data.sessionId === xoGameSessionId){
+      /* A move from an earlier round (sent just as someone pressed "play again") is dropped,
+         so both phones keep the same board. Older versions send no round. */
+      if(typeof data.round === 'number' && data.round !== xoRound) return;
       if(typeof data.index === 'number' && !xoOver && !xoBoardState[data.index]){
         xoBoardState[data.index] = data.symbol;
         xoTurn = (data.symbol === 'X') ? 'O' : 'X';
@@ -980,6 +983,13 @@ handleSig = async function(data){
   }
   if(data && data.type === 'game_restart'){
     if(xoMode === 'friend' && xoGameSessionId && data.sessionId === xoGameSessionId){
+      if(typeof data.round === 'number'){
+        /* Both pressed "play again" at once: we are already in that round */
+        if(data.round <= xoRound) return;
+        xoRound = data.round;
+      }else{
+        xoRound++;
+      }
       resetXoBoardOnly(); renderXoBoard();
     }
     return;
@@ -1082,6 +1092,7 @@ var xoWinLine = null;
 var xoWinnerSym = null;
 var xoFriendCode = null;
 var xoGameSessionId = null;
+var xoRound = 0; /* goes up by one each time the board is cleared in a friend game */
 
 function startBotXoGame(level){
   xoMode = 'bot';
@@ -1101,6 +1112,7 @@ function startFriendXoGame(friendCode, sessId, mySymbol){
   xoMode = 'friend';
   xoFriendCode = friendCode;
   xoGameSessionId = sessId;
+  xoRound = 0;
   window._myXoSymbol = mySymbol || 'X';
   var nm = namesByCode[friendCode] || friendCode;
   $('xoTitle').textContent = 'إكس أو مع ' + nm;
@@ -1215,7 +1227,7 @@ function onXoCellClick(idx){
     checkXoGameEnd();
     renderXoBoard();
     if(xoFriendCode && xoGameSessionId){
-      sendOneOffSig(xoFriendCode, {type: 'game_move', sessionId: xoGameSessionId, index: idx, symbol: mySym});
+      sendOneOffSig(xoFriendCode, {type: 'game_move', sessionId: xoGameSessionId, round: xoRound, index: idx, symbol: mySym});
     }
   }
 }
@@ -1344,10 +1356,11 @@ function pickBotMove(level){
 }
 
 function restartXoGame(){
+  if(xoMode === 'friend') xoRound++;
   resetXoBoardOnly();
   renderXoBoard();
   if(xoMode === 'friend' && xoFriendCode && xoGameSessionId){
-    sendOneOffSig(xoFriendCode, {type: 'game_restart', sessionId: xoGameSessionId});
+    sendOneOffSig(xoFriendCode, {type: 'game_restart', sessionId: xoGameSessionId, round: xoRound});
   }
 }
 
