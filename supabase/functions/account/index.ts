@@ -61,8 +61,12 @@ async function sha256Hex(s: string): Promise<string> {
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function authEmailFor(code: string): string {
-  return code.toLowerCase().replace(/[^a-z0-9-]/g, "") + "@" + EMAIL_DOMAIN;
+// The made-up sign-in address. It is random, so looking up a name at
+// sign-in reveals nothing about the person (not even their friend code).
+function newAuthEmail(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return "u-" + hex + "@" + EMAIL_DOMAIN;
 }
 
 function randomFamCode(): string {
@@ -102,8 +106,8 @@ async function privateRow(username: string) {
 }
 
 // Create the Supabase Auth user for an old account and link it
-async function linkLegacyAccount(username: string, code: string, password: string): Promise<string> {
-  const email = authEmailFor(code);
+async function linkLegacyAccount(username: string, password: string): Promise<string> {
+  const email = newAuthEmail();
   const { data, error } = await admin.auth.admin.createUser({
     email, password, email_confirm: true, user_metadata: { username },
   });
@@ -143,7 +147,7 @@ async function signup(b: Body): Promise<Response> {
     code = randomFamCode();
   }
 
-  const authEmail = authEmailFor(code);
+  const authEmail = newAuthEmail();
   const created = await admin.auth.admin.createUser({
     email: authEmail, password, email_confirm: true, user_metadata: { username },
   });
@@ -193,7 +197,7 @@ async function migrate(b: Body): Promise<Response> {
     return fail("wrong_password");
   }
 
-  const email = await linkLegacyAccount(lk.username, acc.code, normDigits(matched));
+  const email = await linkLegacyAccount(lk.username, normDigits(matched));
   return ok({ email, username: lk.username });
 }
 
@@ -275,7 +279,7 @@ async function resetConfirm(b: Body): Promise<Response> {
     email = upd.data.user.email!;
     await admin.from("account_private").update({ fail_count: 0, fail_at: null }).eq("user", username);
   } else {
-    email = await linkLegacyAccount(username, acc.code, password);
+    email = await linkLegacyAccount(username, password);
   }
   await admin.from("reset_codes").delete().eq("username", username);
   return ok({ email, username });
