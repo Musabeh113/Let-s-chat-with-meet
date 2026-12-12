@@ -1,6 +1,7 @@
 // Our chat: "account" Edge Function
 // Creates accounts, upgrades old accounts to Supabase Auth on their first
-// sign-in, and handles password reset by email code. It runs with the
+// sign-in, finishes sign-up for people who sign in with Google, and handles
+// password reset by email code. It runs with the
 // service role key, so none of this logic or data is exposed in the browser.
 //
 // Deploy with JWT verification OFF (the app uses the new publishable key,
@@ -80,7 +81,7 @@ function random8Digits(): string {
   return String(10000000 + (n % 90000000));
 }
 
-interface Lookup { username: string; email: string | null; legacy: boolean }
+interface Lookup { username: string; email: string | null; legacy: boolean; google: boolean }
 
 async function lookup(username: string): Promise<Lookup | null> {
   const { data, error } = await admin.rpc("login_lookup", { p_user: username });
@@ -123,6 +124,25 @@ async function linkLegacyAccount(username: string, password: string): Promise<st
   return email;
 }
 
+async function nameTaken(username: string): Promise<boolean> {
+  // PostgREST treats "*" as a wildcard, so names with "*" are checked exactly
+  const taken = username.includes("*")
+    ? await admin.from("accounts").select("user").eq("user", username).limit(1)
+    : await admin.from("accounts").select("user").ilike("user", escapeLike(username)).limit(1);
+  if (taken.error) throw taken.error;
+  return !!(taken.data && taken.data.length);
+}
+
+async function freeFamCode(): Promise<string> {
+  let code = randomFamCode();
+  for (let i = 0; i < 5; i++) {
+    const c = await admin.from("accounts").select("code").eq("code", code).maybeSingle();
+    if (!c.data) break;
+    code = randomFamCode();
+  }
+  return code;
+}
+
 // ---------- actions ----------
 
 async function signup(b: Body): Promise<Response> {
@@ -133,19 +153,8 @@ async function signup(b: Body): Promise<Response> {
   if (password.length < 8) return fail("short_password");
   if (email && !isEmail(email)) return fail("bad_email");
 
-  // PostgREST treats "*" as a wildcard, so names with "*" are checked exactly
-  const taken = username.includes("*")
-    ? await admin.from("accounts").select("user").eq("user", username).limit(1)
-    : await admin.from("accounts").select("user").ilike("user", escapeLike(username)).limit(1);
-  if (taken.error) throw taken.error;
-  if (taken.data && taken.data.length) return fail("taken");
-
-  let code = randomFamCode();
-  for (let i = 0; i < 5; i++) {
-    const c = await admin.from("accounts").select("code").eq("code", code).maybeSingle();
-    if (!c.data) break;
-    code = randomFamCode();
-  }
+  if (await nameTaken(username)) return fail("taken");
+  const code = await freeFamCode();
 
   const authEmail = newAuthEmail();
   const created = await admin.auth.admin.createUser({
@@ -173,6 +182,7 @@ async function migrate(b: Body): Promise<Response> {
   const raw = String(b.password ?? "");
   const lk = await lookup(cleanUser(b.username));
   if (!lk) return fail("not_found");
+  if (lk.google) return fail("google_account");
   if (!lk.legacy) return ok({ email: lk.email, username: lk.username });
 
   const acc = await accountRow(lk.username);
@@ -205,6 +215,7 @@ async function resetRequest(b: Body): Promise<Response> {
   const email = cleanEmail(b.email);
   const lk = await lookup(cleanUser(b.username));
   if (!lk) return fail("not_found");
+  if (lk.google) return fail("google_account");
   const priv = await privateRow(lk.username);
   if (!priv || !priv.email) return fail("no_email");
   if (priv.email.trim().toLowerCase() !== email) return fail("email_mismatch");
@@ -253,6 +264,40 @@ async function checkCode(username: string, code: string): Promise<string | null>
   return null;
 }
 
+// Someone signed in with Google for the first time: they pick a name, and
+// this makes their account. The Google session proves who they are.
+async function googleFinish(req: Request, b: Body): Promise<Response> {
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!token) return fail("no_session");
+  const got = await admin.auth.getUser(token);
+  const user = got.data && got.data.user;
+  if (got.error || !user) return fail("no_session");
+  const meta = (user.app_metadata || {}) as { provider?: string; providers?: string[] };
+  const providers = meta.providers || (meta.provider ? [meta.provider] : []);
+  if (user.is_anonymous || !providers.includes("google")) return fail("not_google");
+
+  const mine = await admin.from("accounts").select("user").eq("auth_id", user.id).maybeSingle();
+  if (mine.error) throw mine.error;
+  if (mine.data) return ok({ username: mine.data.user });
+
+  const username = cleanUser(b.username);
+  if (!username || username.length > 40) return fail("bad_username");
+  if (await nameTaken(username)) return fail("taken");
+  const code = await freeFamCode();
+
+  const ins = await admin.from("accounts").insert({
+    user: username, name: username, code, friends: [], auth_id: user.id,
+    date: new Date().toLocaleDateString("ar"),
+  });
+  if (ins.error) {
+    if (ins.error.code === "23505") return fail("taken");
+    throw ins.error;
+  }
+  const priv = await admin.from("account_private").insert({ user: username, auth_id: user.id, email: null });
+  if (priv.error) console.error("account_private insert failed", priv.error);
+  return ok({ username });
+}
+
 async function resetVerify(b: Body): Promise<Response> {
   const username = cleanUser(b.username);
   const code = normDigits(b.code).replace(/\D/g, "");
@@ -297,6 +342,7 @@ Deno.serve(async (req) => {
       case "reset_request": return await resetRequest(body);
       case "reset_verify": return await resetVerify(body);
       case "reset_confirm": return await resetConfirm(body);
+      case "google_finish": return await googleFinish(req, body);
       default: return fail("bad_request");
     }
   } catch (e) {

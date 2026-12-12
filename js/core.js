@@ -503,7 +503,7 @@ function setSoundPref(on){lsSet('ui_sound',on?'1':'0');if(on)playMsgSound()}
 /* =========================================================
    Boot
    ========================================================= */
-var APP_BUILD_VER='2026-12-12-v9';
+var APP_BUILD_VER='2026-12-12-v10';
 async function forceClearAppCachesAndReload(){
   try{
     if('caches' in window){
@@ -582,7 +582,7 @@ function initDB(){
   loadJsQr();
   loadScript(['https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.min.js','https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js'],
     function(){
-      try{db=window.supabase.createClient(SURL,SKEY)}catch(e){bootFail();return}
+      try{db=window.supabase.createClient(SURL,SKEY,{auth:{flowType:'pkce'}})}catch(e){bootFail();return}
       try{db.auth.onAuthStateChange(function(ev,s){currentAccessToken=s?s.access_token:null;try{if(s&&db.realtime&&db.realtime.setAuth)db.realtime.setAuth(s.access_token)}catch(e){}})}catch(e){}
       /* Every live channel is private: the server checks who may open it (see 20261212140000_lock_realtime.sql) */
       try{var _rawChannel=db.channel.bind(db);db.channel=function(name,opts){opts=Object.assign({},opts||{});opts.config=Object.assign({},opts.config||{},{private:true});return _rawChannel(name,opts)}}catch(e){}
@@ -618,6 +618,8 @@ async function boot(){
   var sess=null;
   try{sess=(await db.auth.getSession()).data.session}catch(e){sess=null}
   if(sess)currentAccessToken=sess.access_token;
+  var oauthErr=cleanOAuthParams(params);
+  checkGoogleSignin();
   var isGuestSess=!!(sess&&sess.user&&sess.user.is_anonymous);
   if(joinCode){
     joinCode=normDigits(joinCode).trim().toUpperCase();
@@ -634,6 +636,7 @@ async function boot(){
     return;
   }
   showAuth();
+  if(oauthErr)toast('ما كمل الدخول بحساب Google. جرب مرة ثانية.','err');
 }
 /* Someone opened a friend's invite link without an account: say who invited them and lead with sign-up */
 var invitedByName='';
@@ -690,7 +693,7 @@ function setupInputs(){
    Auth
    ========================================================= */
 function pg(id){
-  ['welcome','signup','login','forgot','verify','newpass'].forEach(function(x){var el=$('pg-'+x);if(el)el.classList.add('hidden')});
+  ['welcome','signup','login','forgot','verify','newpass','gname'].forEach(function(x){var el=$('pg-'+x);if(el)el.classList.add('hidden')});
   var t=$('pg-'+id);if(t)t.classList.remove('hidden');
   $('authBrand').classList.toggle('hidden',id==='welcome');
   try{window.scrollTo(0,0)}catch(e){}
@@ -765,10 +768,12 @@ async function doLogin(btn){
     if(lk.error){m.textContent=netMsg;return}
     var row=(lk.data||[])[0];
     if(!row){m.textContent='لم نعثر على حساب بهذا الاسم. تأكد إنك كاتبه مثل ما سجلته.';return}
+    if(row.google){m.textContent=googleAccMsg;return}
     var email=row.email;
     if(row.legacy||!email){
       var mg=await accountFn('migrate',{username:row.username,password:p});
       if(!mg.ok){
+        if(mg.error==='google_account'){m.textContent=googleAccMsg;return}
         if(mg.error==='wrong_password'){m.textContent=wrongMsg;return}
         if(mg.error==='too_many'){m.textContent='حاولت كثير. انتظر ربع ساعة وجرب مرة ثانية.';return}
         m.textContent=netMsg;return;
@@ -781,6 +786,77 @@ async function doLogin(btn){
     enter();
   }catch(e){m.textContent='صار خطأ غير متوقع. جرب مرة ثانية.'}
   finally{setBusy(btn,false)}
+}
+/* ---------- Sign in with Google ---------- */
+var googleAccMsg='هذا الحساب يدخل بحساب Google. اضغط (المتابعة باستخدام Google) تحت.';
+/* Show the Google buttons only when Google sign-in is switched on in Supabase */
+function checkGoogleSignin(){
+  try{
+    fetch(SURL+'/auth/v1/settings',{headers:{apikey:SKEY}}).then(function(r){return r.ok?r.json():null}).then(function(st){
+      var on=!!(st&&st.external&&st.external.google);
+      document.querySelectorAll('.g-wrap').forEach(function(el){el.classList.toggle('hidden',!on)});
+    },function(){});
+  }catch(e){}
+}
+/* Back from Google: take the sign-in code (or error) out of the address bar */
+function cleanOAuthParams(params){
+  var err=params.get('error_description')||params.get('error');
+  var keys=['code','error','error_code','error_description','state'],changed=false;
+  try{
+    var u=new URL(location.href);
+    keys.forEach(function(k){if(u.searchParams.has(k)){u.searchParams.delete(k);changed=true}});
+    if(/error|access_token/.test(u.hash)){u.hash='';changed=true}
+    if(changed)history.replaceState(history.state,'',u.toString());
+  }catch(e){}
+  return err||'';
+}
+async function signInWithGoogle(btn){
+  setBusy(btn,true,'نفتح Google…');
+  try{
+    var u=new URL(location.href);
+    ['code','error','error_code','error_description','state'].forEach(function(k){u.searchParams.delete(k)});
+    u.hash='';
+    var r=await db.auth.signInWithOAuth({provider:'google',options:{redirectTo:u.toString(),queryParams:{prompt:'select_account'}}});
+    if(r&&r.error){toast('تعذر علينا نفتح Google. جرب مرة ثانية.','err');setBusy(btn,false)}
+  }catch(e){toast('تعذر علينا نفتح Google. جرب مرة ثانية.','err');setBusy(btn,false)}
+}
+function isGoogleUser(user){
+  var am=(user&&user.app_metadata)||{};
+  var prov=am.providers||(am.provider?[am.provider]:[]);
+  return prov.indexOf('google')>=0&&!user.is_anonymous;
+}
+/* First Google sign-in: the person picks the name others will see */
+function showGoogleNamePage(user){
+  showAuth();
+  var md=(user&&user.user_metadata)||{};
+  var guess=String(md.given_name||md.full_name||md.name||'').replace(/[\u0000-\u001f<>]/g,'').trim().replace(/\s+/g,' ').slice(0,24);
+  var inp=$('i-gn');if(inp&&!inp.value)inp.value=guess;
+  $('m-gname').textContent='';
+  pg('gname');
+}
+async function doGoogleFinish(btn){
+  var u=$('i-gn').value.trim().replace(/\s+/g,' '),m=$('m-gname');
+  m.className='msg';m.textContent='';
+  if(!u){m.textContent='نسيت تكتب اسمك. اكتب أي اسم تحب.';$('i-gn').focus();return}
+  setBusy(btn,true,'نجهّز حسابك…');
+  try{
+    var res=await accountFn('google_finish',{username:u});
+    if(!res.ok){
+      if(res.error==='taken'){m.textContent='هذا الاسم مأخوذ. جرّب اسم ثاني، مثلاً: '+u+' '+(Math.floor(Math.random()*90)+10);return}
+      if(res.error==='bad_username'){m.textContent='الاسم طويل، خلّه أقل من ٤٠ حرف.';$('i-gn').focus();return}
+      if(res.error==='no_session'||res.error==='not_google'){m.textContent='انتهى الدخول بحساب Google. اضغط إلغاء وجرب مرة ثانية.';return}
+      if(res.error==='network'){m.textContent='تعذر علينا نتصل بالإنترنت. تأكد من الشبكة وجرب مرة ثانية.';return}
+      m.textContent='صار خطأ ولم يتم إنشاء الحساب. جرب مرة ثانية.';return;
+    }
+    isNewUser=true;
+    enter();
+  }catch(e){m.textContent='صار خطأ غير متوقع. جرب مرة ثانية.'}
+  finally{setBusy(btn,false)}
+}
+function cancelGoogleSignup(){
+  try{db.auth.signOut()}catch(e){}
+  $('i-gn').value='';
+  showAuth();pg('welcome');
 }
 function openForgotPg(){
   resetTargetUser='';resetVerifiedCode='';
@@ -798,6 +874,7 @@ async function doSendResetCode(btn,msgEl){
     var res=await accountFn('reset_request',{username:u,email:em});
     if(!res.ok){
       if(res.error==='not_found'){m.textContent='لم نعثر على حساب بهذا الاسم.';return}
+      if(res.error==='google_account'){m.textContent='هذا الحساب يدخل بحساب Google، فما يحتاج كلمة مرور. ارجع واضغط (المتابعة باستخدام Google).';return}
       if(res.error==='no_email'||res.error==='email_mismatch'){m.textContent='هذا الإيميل مو نفس الإيميل المحفوظ في حسابك.';return}
       if(res.error==='wait'){m.textContent='أرسلنا لك رقم قبل شوي. انتظر دقيقة وجرب مرة ثانية.';return}
       if(res.error==='send_failed'){m.textContent='تعذر علينا نرسل الإيميل الآن، جرب بعد قليل.';return}
