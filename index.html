@@ -794,7 +794,7 @@ details.edit-box[open] summary::after{content:'−'}
 <script>
 (function(){try{
   var d=document.documentElement,q=location.search||'';
-  var hasJoin=/[?&]join=/.test(q),hasSess=!!localStorage.getItem('fu');
+  var hasJoin=/[?&]join=/.test(q),hasSess=!!(localStorage.getItem('sb-ssernjzfqktyeatnwvwa-auth-token')||localStorage.getItem('fu'));
   if(hasSess)d.classList.add('has-session');else if(hasJoin)d.classList.add('is-join');
   var fs=localStorage.getItem('ui_fs');if(fs==='l'||fs==='xl')d.setAttribute('data-fs',fs);
 }catch(e){}})();
@@ -1471,6 +1471,7 @@ function hydrateIcons(root){
 var SVG_PHONE=ic('phone'),SVG_HANGUP=ic('hangup'),SVG_MIC=ic('mic'),SVG_MIC_OFF=ic('micOff'),SVG_CAM=ic('video'),SVG_CAM_OFF=ic('videoOff');
 
 /* ---------- State ---------- */
+var currentAccessToken=null;
 var db,me,myFriends=[],myGroups=[],namesByCode={},namesByUser={},realNamesByCode={},realNamesByUser={},nicknamesByCode={},friendEmojisByCode={},framesByCode={},userByCode={},codeByUser={},lastSeenByCode={},onlineCodes={},avatarsByCode={};
 var currentTab='chats',activeChat=null,activeIsGroup=false,activeIsAssistant=false,activeGrpId=null,activeFCode=null,selectedProfileCode=null,pendingInviteGrpId=null,pendingInviteKind='invite';
 var subs=[],msgSub=null,globalMsgSub=null,unreadByChat={},chatMeta={},presenceCh=null,presenceTimer=null,uiStatusTimer=null,ctxMsg=null;
@@ -1505,10 +1506,6 @@ function isCallCode(code){return !!(code&&String(code).indexOf('CALL-')===0)}
 function isGuestName(u){return /^Guest\s+\d+$/i.test(String(u||''))}
 function gc(){return 'FAM-'+Math.random().toString(36).slice(2,7).toUpperCase()}
 function maskEmail(em){var p=String(em||'').split('@');if(p.length<2)return em;return p[0].slice(0,2)+'•••@'+p[1]}
-async function h(s){
-  var b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));
-  return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,'0')}).join('');
-}
 
 /* ---------- Time ---------- */
 var _tf=null;
@@ -1960,6 +1957,7 @@ function initDB(){
   loadScript(['https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.min.js','https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js'],
     function(){
       try{db=window.supabase.createClient(SURL,SKEY)}catch(e){bootFail();return}
+      try{db.auth.onAuthStateChange(function(ev,s){currentAccessToken=s?s.access_token:null})}catch(e){}
       boot();
     },bootFail);
 }
@@ -1974,7 +1972,7 @@ function retryBoot(){
   $('splashMsg').textContent='لحظة، نإعادة المحاولة…';
   if(bootRetryFn)bootRetryFn();
 }
-function forgetSessionAndShowAuth(){lsDel('fu');showAuth()}
+function forgetSessionAndShowAuth(){lsDel('fu');try{db.auth.signOut()}catch(e){}showAuth()}
 function hideSplash(){document.documentElement.classList.remove('has-session')}
 function showSplashError(msg,fn){
   document.documentElement.classList.add('has-session');
@@ -1982,20 +1980,30 @@ function showSplashError(msg,fn){
   $('splashRetry').classList.remove('hidden');$('splashLogout').classList.remove('hidden');
   bootRetryFn=fn;
 }
-function boot(){
+async function boot(){
   buildEmoji();
   setupComposer();
   setupInputs();
   setupNetworkWatch();
   var params=new URLSearchParams(location.search);
   var joinCode=params.get('join');
-  var u=lsGet('fu');
+  var sess=null;
+  try{sess=(await db.auth.getSession()).data.session}catch(e){sess=null}
+  if(sess)currentAccessToken=sess.access_token;
   if(joinCode){
     joinCode=normDigits(joinCode).trim().toUpperCase();
-    if(u){pendingJoinCode=joinCode;enter(u);return}
+    if(sess){pendingJoinCode=joinCode;enter();return}
     startGuestJoinFlow(joinCode);return;
   }
-  if(u)enter(u);else showAuth();
+  if(sess){enter();return}
+  /* Old sessions only stored the name; ask once for the password to move to secure sign-in */
+  var legacyU=lsGet('fu');
+  if(legacyU){
+    lsDel('fu');showAuth();pg('login');$('i-lu').value=legacyU;
+    toast('حدّثنا حماية الحسابات. سجّل دخولك مرة وحدة بس، وبعدها يبقى محفوظ.','',{icon:'login',ms:7000});
+    return;
+  }
+  showAuth();
 }
 function showAuth(){
   var d=document.documentElement;d.classList.remove('has-session','is-join');
@@ -2052,46 +2060,26 @@ function togglePw(btn){
   btn.innerHTML=ic(show?'eyeOff':'eye');
   btn.setAttribute('aria-label',show?'إخفاء كلمة المرور':'إظهار كلمة المرور');
 }
-function likeSafe(u){return !/[%_*\\,()"]/.test(u)}
-async function findAccountByUser(u){
+/* ---------- Secure sign-in (Supabase Auth + "account" Edge Function) ---------- */
+async function accountFn(action,payload){
   try{
-    var r=await db.from('accounts').select('*').eq('user',u).maybeSingle();
-    if(r.error)return {error:r.error};
-    if(r.data)return {data:r.data};
-    if(!likeSafe(u))return {data:null};
-    var r2=await db.from('accounts').select('*').ilike('user',u).limit(2);
-    if(r2.error||!r2.data)return {data:null};
-    if(r2.data.length===1)return {data:r2.data[0]};
-    return {data:null};
-  }catch(e){return {error:e}}
+    var r=await db.functions.invoke('account',{body:Object.assign({action:action},payload||{})});
+    if(r.error||!r.data)return {ok:false,error:'network'};
+    return r.data;
+  }catch(e){return {ok:false,error:'network'}}
 }
-async function isUsernameTaken(u){
-  try{
-    var r=await db.from('accounts').select('user').eq('user',u).maybeSingle();
-    if(r.error)return null;
-    if(r.data)return true;
-    if(likeSafe(u)){
-      var r2=await db.from('accounts').select('user').ilike('user',u).limit(1);
-      if(!r2.error&&r2.data&&r2.data.length)return true;
-    }
-    return false;
-  }catch(e){return null}
-}
-async function passMatches(stored,p){
-  if(!stored||!p)return false;
-  var cands=[p,normDigits(p),p.trim(),normDigits(p.trim())],seen={};
+async function signInWithAuthEmail(email,p){
+  var cands=[normDigits(p)],t=normDigits(String(p).trim());
+  if(cands.indexOf(t)<0)cands.push(t);
+  var last=null;
   for(var i=0;i<cands.length;i++){
-    if(seen[cands[i]])continue;seen[cands[i]]=1;
-    if(stored===await h(cands[i]))return true;
+    var r;
+    try{r=await db.auth.signInWithPassword({email:email,password:cands[i]})}catch(e){return {ok:false,error:'network'}}
+    if(!r.error&&r.data&&r.data.session){currentAccessToken=r.data.session.access_token;return {ok:true}}
+    last=r.error;
   }
-  return false;
-}
-async function uniqueFamCode(){
-  for(var i=0;i<4;i++){
-    var c=gc();
-    try{var r=await db.from('accounts').select('code').eq('code',c).maybeSingle();if(!r.data)return c}catch(e){return c}
-  }
-  return gc();
+  var wrong=last&&(last.status===400||/invalid/i.test(last.message||''));
+  return {ok:false,error:wrong?'wrong_password':'network'};
 }
 async function doSignup(btn){
   var u=$('i-nu').value.trim().replace(/\s+/g,' '),
@@ -2104,15 +2092,19 @@ async function doSignup(btn){
   if(normDigits(p).length<8){m.textContent='كلمة المرور قصيرة، لازم تكون ٨ أحرف أو أرقام على الأقل.';$('i-np').focus();return}
   setBusy(btn,true,'نجهّز حسابك…');
   try{
-    var taken=await isUsernameTaken(u);
-    if(taken===null){m.textContent='تعذر علينا نتصل بالإنترنت. تأكد من الشبكة وجرب مرة ثانية.';return}
-    if(taken){m.textContent='هذا الاسم مأخوذ. جرّب اسم ثاني، مثلاً: '+u+' '+(Math.floor(Math.random()*90)+10);return}
-    var row={user:u,name:u,pass:await h(normDigits(p)),code:await uniqueFamCode(),date:new Date().toLocaleDateString('ar'),friends:[]};
-    if(em)row.email=em;
-    var ins=await db.from('accounts').insert(row);
-    if(ins.error){m.textContent='صار خطأ ولم يتم إنشاء الحساب. تأكد من الإنترنت وجرب مرة ثانية.';return}
-    lsSet('fu',u);isNewUser=true;
-    enter(u);
+    var res=await accountFn('signup',{username:u,password:p,email:em});
+    if(!res.ok){
+      if(res.error==='taken'){m.textContent='هذا الاسم مأخوذ. جرّب اسم ثاني، مثلاً: '+u+' '+(Math.floor(Math.random()*90)+10);return}
+      if(res.error==='bad_username'){m.textContent='الاسم طويل، خلّه أقل من ٤٠ حرف.';$('i-nu').focus();return}
+      if(res.error==='bad_email'){m.textContent='الإيميل مو مكتوب صح (مثال: name@gmail.com). أو خلّه فاضي.';$('i-ne').focus();return}
+      if(res.error==='short_password'){m.textContent='كلمة المرور قصيرة، لازم تكون ٨ أحرف أو أرقام على الأقل.';$('i-np').focus();return}
+      if(res.error==='network'){m.textContent='تعذر علينا نتصل بالإنترنت. تأكد من الشبكة وجرب مرة ثانية.';return}
+      m.textContent='صار خطأ ولم يتم إنشاء الحساب. جرب مرة ثانية.';return;
+    }
+    var si=await signInWithAuthEmail(res.email,p);
+    if(!si.ok){$('i-lu').value=res.username||u;pg('login');$('m-login').textContent='انعمل حسابك ✓ سجّل دخولك الحين.';return}
+    lsDel('fu');isNewUser=true;
+    enter();
   }catch(e){m.textContent='صار خطأ غير متوقع. جرب مرة ثانية.'}
   finally{setBusy(btn,false)}
 }
@@ -2122,13 +2114,27 @@ async function doLogin(btn){
   if(!u){m.textContent='اكتب اسمك أول.';$('i-lu').focus();return}
   if(!p){m.textContent='اكتب كلمة المرور.';$('i-lp').focus();return}
   setBusy(btn,true,'جاري الدخول…');
+  var netMsg='تعذر علينا نتصل بالإنترنت. تأكد من الشبكة وجرب مرة ثانية.';
+  var wrongMsg='كلمة المرور غلط. جرب مرة ثانية، أو اضغط (ماذا أفعل إذا نسيت كلمة المرور؟).';
   try{
-    var acc=await findAccountByUser(u);
-    if(acc.error){m.textContent='تعذر علينا نتصل بالإنترنت. تأكد من الشبكة وجرب مرة ثانية.';return}
-    if(!acc.data){m.textContent='لم نعثر على حساب بهذا الاسم. تأكد إنك كاتبه مثل ما سجلته.';return}
-    if(!(await passMatches(acc.data.pass,p))){m.textContent='كلمة المرور غلط. جرب مرة ثانية، أو اضغط (ماذا أفعل إذا نسيت كلمة المرور؟؟).';return}
-    lsSet('fu',acc.data.user);
-    enter(acc.data.user);
+    var lk=await db.rpc('login_lookup',{p_user:u});
+    if(lk.error){m.textContent=netMsg;return}
+    var row=(lk.data||[])[0];
+    if(!row){m.textContent='لم نعثر على حساب بهذا الاسم. تأكد إنك كاتبه مثل ما سجلته.';return}
+    var email=row.email;
+    if(row.legacy||!email){
+      var mg=await accountFn('migrate',{username:row.username,password:p});
+      if(!mg.ok){
+        if(mg.error==='wrong_password'){m.textContent=wrongMsg;return}
+        if(mg.error==='too_many'){m.textContent='حاولت كثير. انتظر ربع ساعة وجرب مرة ثانية.';return}
+        m.textContent=netMsg;return;
+      }
+      email=mg.email;
+    }
+    var si=await signInWithAuthEmail(email,p);
+    if(!si.ok){m.textContent=si.error==='wrong_password'?wrongMsg:netMsg;return}
+    lsDel('fu');
+    enter();
   }catch(e){m.textContent='صار خطأ غير متوقع. جرب مرة ثانية.'}
   finally{setBusy(btn,false)}
 }
@@ -2139,28 +2145,21 @@ function openForgotPg(){
   $('m-forgot').textContent='';
   pg('forgot');
 }
-function gen8DigitCode(){
-  var arr=new Uint32Array(1);crypto.getRandomValues(arr);
-  return String(10000000+(arr[0]%90000000));
-}
 async function doSendResetCode(btn,msgEl){
   var u=$('i-fu').value.trim(),em=$('i-fe').value.trim().toLowerCase(),m=msgEl||$('m-forgot');
   m.className='msg';m.textContent='';
   if(!u||!em){m.textContent='اكتب اسمك وإيميلك أول.';return}
   setBusy(btn,true,'جاري الإرسال…');
   try{
-    var acc=await findAccountByUser(u);
-    if(acc.error){m.textContent='فيه مشكلة في الإنترنت، جرب مرة ثانية.';return}
-    if(!acc.data){m.textContent='لم نعثر على حساب بهذا الاسم.';return}
-    var dbEmail=(acc.data.email||'').trim().toLowerCase();
-    if(!dbEmail||dbEmail!==em){m.textContent='هذا الإيميل مو نفس الإيميل المحفوظ في حسابك.';return}
-    var uname=acc.data.user,code=gen8DigitCode(),now=new Date(),expires=new Date(now.getTime()+10*60*1000);
-    await db.from('reset_codes').delete().eq('username',uname);
-    var ins=await db.from('reset_codes').insert({username:uname,code:code,created_at:now.toISOString(),expires_at:expires.toISOString()});
-    if(ins.error){m.textContent='صار خطأ بسيط، جرب مرة ثانية.';return}
-    var fnRes=await db.functions.invoke('send-reset-code',{body:{username:uname,email:em,code:code}});
-    if(fnRes.error){m.textContent='تعذر علينا نرسل الإيميل الآن، جرب بعد قليل.';return}
-    resetTargetUser=uname;
+    var res=await accountFn('reset_request',{username:u,email:em});
+    if(!res.ok){
+      if(res.error==='not_found'){m.textContent='لم نعثر على حساب بهذا الاسم.';return}
+      if(res.error==='no_email'||res.error==='email_mismatch'){m.textContent='هذا الإيميل مو نفس الإيميل المحفوظ في حسابك.';return}
+      if(res.error==='wait'){m.textContent='أرسلنا لك رقم قبل شوي. انتظر دقيقة وجرب مرة ثانية.';return}
+      if(res.error==='send_failed'){m.textContent='تعذر علينا نرسل الإيميل الآن، جرب بعد قليل.';return}
+      m.textContent='فيه مشكلة في الإنترنت، جرب مرة ثانية.';return;
+    }
+    resetTargetUser=res.username;
     $('i-fcode').value='';
     var mv=$('m-verify');mv.className='msg ok';mv.textContent='أرسلنا رقم من ٨ أرقام إلى '+maskEmail(em)+'.';
     pg('verify');
@@ -2174,11 +2173,13 @@ async function doVerifyResetCode(btn){
   if(!resetTargetUser){m.textContent='انتهى الوقت. ارجع واطلب رقم جديد.';pg('forgot');return}
   setBusy(btn,true,'نتأكد من الرقم…');
   try{
-    var r=await db.from('reset_codes').select('*').eq('username',resetTargetUser).eq('code',code).order('created_at',{ascending:false}).limit(1).maybeSingle();
-    if(r.error){m.textContent='فيه مشكلة في الإنترنت، جرب مرة ثانية.';return}
-    if(!r.data){m.textContent='الرقم غلط. تأكد منه في إيميلك.';return}
-    var expTime=new Date(r.data.expires_at).getTime();
-    if(isNaN(expTime)||Date.now()>expTime){m.textContent='خلصت مدة هذا الرقم (١٠ دقائق). اضغط (أرسل الرقم مرة ثانية).';return}
+    var res=await accountFn('reset_verify',{username:resetTargetUser,code:code});
+    if(!res.ok){
+      if(res.error==='bad_code'){m.textContent='الرقم غلط. تأكد منه في إيميلك.';return}
+      if(res.error==='expired'){m.textContent='خلصت مدة هذا الرقم (١٠ دقائق). اضغط (أرسل الرقم مرة ثانية).';return}
+      if(res.error==='too_many'){m.textContent='غلطت في الرقم أكثر من مرة. ارجع واطلب رقم جديد.';return}
+      m.textContent='فيه مشكلة في الإنترنت، جرب مرة ثانية.';return;
+    }
     resetVerifiedCode=code;
     $('i-fnp1').value='';$('i-fnp2').value='';$('m-newpass').textContent='';
     pg('newpass');
@@ -2192,25 +2193,33 @@ async function doResetPassword(btn){
   if(normDigits(p1)!==normDigits(p2)){m.textContent='الكلمتين مو نفس بعض. اكتبهم نفس الشي.';return}
   setBusy(btn,true,'نحفظ كلمة المرور…');
   try{
-    var upd=await db.from('accounts').update({pass:await h(normDigits(p1))}).eq('user',resetTargetUser);
-    if(upd.error){m.textContent='تعذر حفظ كلمة المرور. تأكد من الإنترنت وجرب مرة ثانية.';return}
-    await db.from('reset_codes').delete().eq('username',resetTargetUser);
-    var targetU=resetTargetUser;resetTargetUser='';resetVerifiedCode='';
-    lsSet('fu',targetU);
+    var res=await accountFn('reset_confirm',{username:resetTargetUser,code:resetVerifiedCode,password:p1});
+    if(!res.ok){
+      if(res.error==='bad_code'||res.error==='expired'||res.error==='too_many'){resetVerifiedCode='';pg('verify');$('m-verify').textContent='خلصت مدة الرقم أو صار غلط. اطلب رقم جديد.';return}
+      m.textContent='تعذر حفظ كلمة المرور. تأكد من الإنترنت وجرب مرة ثانية.';return;
+    }
+    var targetU=res.username||resetTargetUser;resetTargetUser='';resetVerifiedCode='';
+    var si=await signInWithAuthEmail(res.email,p1);
     toast('تم تغيير كلمة المرور ✓','ok');
-    enter(targetU);
+    if(!si.ok){showAuth();pg('login');$('i-lu').value=targetU;return}
+    lsDel('fu');
+    enter();
   }finally{setBusy(btn,false)}
 }
 
 /* =========================================================
    App shell: session, data, presence, lists, profile
    ========================================================= */
-async function enter(u){
-  var r;
-  try{r=await db.from('accounts').select('*').eq('user',u).maybeSingle()}catch(e){r={error:e}}
-  if(r.error){showSplashError('تعذر علينا نتصل بالإنترنت. تأكد من الشبكة واضغط (إعادة المحاولة).',function(){enter(u)});return}
-  if(!r.data){lsDel('fu');showAuth();toast('لم نعثر على حسابك، سجّل دخولك مرة ثانية.','err');return}
+async function enter(){
+  var r,sess=null;
+  try{sess=(await db.auth.getSession()).data.session}catch(e){sess=null}
+  if(!sess){lsDel('fu');showAuth();return}
+  currentAccessToken=sess.access_token;
+  try{r=await db.from('accounts').select('*').eq('auth_id',sess.user.id).maybeSingle()}catch(e){r={error:e}}
+  if(r.error){showSplashError('تعذر علينا نتصل بالإنترنت. تأكد من الشبكة واضغط (إعادة المحاولة).',function(){enter()});return}
+  if(!r.data){lsDel('fu');try{await db.auth.signOut()}catch(e){}showAuth();toast('لم نعثر على حسابك، سجّل دخولك مرة ثانية.','err');return}
   me=r.data;myFriends=me.friends||[];
+  try{var pv=await db.from('account_private').select('email').eq('auth_id',sess.user.id).maybeSingle();me.email=(pv.data&&pv.data.email)||''}catch(e){}
   lsSet('last_user',me.user);
   ensureReadBaseline();
   rememberAccount(me);
@@ -3027,7 +3036,7 @@ async function saveEmail(btn){
   if(!/^\S+@\S+\.\S+$/.test(v)){m.textContent='اكتب إيميل صحيح (مثال: name@gmail.com).';return}
   setBusy(btn,true,'');
   try{
-    var upd=await db.from('accounts').update({email:v}).eq('user',me.user);
+    var upd=await db.from('account_private').update({email:v}).eq('auth_id',me.auth_id);
     if(upd.error){m.textContent='لم يتم حفظ الإيميل، جرب مرة ثانية.';return}
     me.email=v;toast('تم حفظ الإيميل ✓','ok');
   }finally{setBusy(btn,false)}
@@ -3038,7 +3047,7 @@ async function savePw(btn){
   if(normDigits(v).length<8){m.textContent='كلمة المرور قصيرة، لازم ٨ أحرف أو أرقام على الأقل.';return}
   setBusy(btn,true,'');
   try{
-    var r=await db.from('accounts').update({pass:await h(normDigits(v))}).eq('user',me.user);
+    var r=await db.auth.updateUser({password:normDigits(v)});
     if(r.error){m.textContent='لم تتغير كلمة المرور، جرب مرة ثانية.';return}
     $('i-pw').value='';toast('تم تغيير كلمة المرور ✓','ok');
   }finally{setBusy(btn,false)}
@@ -3133,6 +3142,7 @@ async function doLogout(){
   if(inCall)endCall();
   if(activeChat)closeChat();
   lsDel('fu');
+  try{await db.auth.signOut()}catch(e){}
   subs.forEach(function(c){db.removeChannel(c)});subs=[];
   Object.keys(tempRoomChannels).forEach(function(k){db.removeChannel(tempRoomChannels[k])});tempRoomChannels={};
   if(tempExpiryTimer){clearInterval(tempExpiryTimer);tempExpiryTimer=null}
@@ -4097,9 +4107,10 @@ async function addFriendByEmail(){
   }
   setBusy(btn,true,'جارٍ البحث…');
   try{
-    var r=await db.from('accounts').select('*').eq('email',em).maybeSingle();
+    var r=await db.rpc('find_account_by_email',{p_email:em});
     if(r.error){m.textContent='تعذر الاتصال بالشبكة، يرجى المحاولة مرة أخرى.';return}
-    if(!r.data||!(r.data.email||'').trim()){
+    r.data=(r.data||[])[0]||null;
+    if(!r.data){
       m.textContent='لم يتم العثور على حساب بهذا البريد الإلكتروني أو لم يضف بريد إلكتروني في حسابه.';
       return;
     }
@@ -4114,10 +4125,8 @@ async function addFriendByEmail(){
     var nf=myFriends.concat([c]);
     recentSelfAdds[c]=Date.now();
     myFriends=nf;
-    var u1=await db.from('accounts').update({friends:nf}).eq('user',me.user);
+    var u1=await db.rpc('add_friend',{p_code:c});
     if(u1.error){myFriends=myFriends.filter(function(x){return x!==c});m.textContent='تعذر إتمام الإضافة، يرجى المحاولة مرة أخرى.';return}
-    var tf=targetAcc.friends||[];
-    if(tf.indexOf(me.code)<0)await db.from('accounts').update({friends:tf.concat([me.code])}).eq('user',targetAcc.user);
     rememberAccount(targetAcc);
     $('i-fe-add').value='';
     var nm=targetAcc.name||targetAcc.user;
@@ -4217,10 +4226,8 @@ async function addFriend(){
     var nf=myFriends.concat([c]);
     recentSelfAdds[c]=Date.now();
     myFriends=nf;
-    var u1=await db.from('accounts').update({friends:nf}).eq('user',me.user);
+    var u1=await db.rpc('add_friend',{p_code:c});
     if(u1.error){myFriends=myFriends.filter(function(x){return x!==c});m.textContent='لم تتم الإضافة، جرب مرة ثانية.';return}
-    var tf=r.data.friends||[];
-    if(tf.indexOf(me.code)<0)await db.from('accounts').update({friends:tf.concat([me.code])}).eq('user',r.data.user);
     rememberAccount(r.data);
     $('i-fc').value='';
     var nm=r.data.name||r.data.user;
@@ -4310,13 +4317,9 @@ async function deleteFriendFromProfile(){
   var ok=await uiConfirm('حذف '+fname+'؟','بينحذف من قائمتك وأنت من قائمته. الرسائل القديمة تبقى.','احذفه',true,'trash');
   if(!ok)return;
   var nf=myFriends.filter(function(x){return x!==c});
-  var r1=await db.from('accounts').update({friends:nf}).eq('user',me.user);
+  var r1=await db.rpc('remove_friend',{p_code:c});
   if(r1.error){toast('لم يتم الحذف، جرب مرة ثانية.','err');return}
   myFriends=nf;
-  try{
-    var r=await db.from('accounts').select('user,friends').eq('code',c).maybeSingle();
-    if(r.data){var tf=(r.data.friends||[]).filter(function(x){return x!==me.code});await db.from('accounts').update({friends:tf}).eq('user',r.data.user)}
-  }catch(e){}
   closeFriendModal();
   if(activeFCode===c)closeChat();
   refreshAllViews();
@@ -4597,7 +4600,7 @@ window.addEventListener('pagehide',function(){
   if(isGuestMode||!me||!activeIsGroup||!activeGrpId)return;
   var g=myGroups.find(function(x){return sameId(x.id,activeGrpId)});
   if(g&&g.is_temp&&g.owner===me.user&&g.delete_on_leave){
-    var hdrs={'apikey':SKEY,'Authorization':'Bearer '+SKEY};
+    var hdrs={'apikey':SKEY,'Authorization':'Bearer '+(currentAccessToken||SKEY)};
     try{
       fetch(SURL+'/rest/v1/messages?chat_id=eq.group_'+g.id,{method:'DELETE',headers:hdrs,keepalive:true});
       fetch(SURL+'/rest/v1/groups?id=eq.'+g.id,{method:'DELETE',headers:hdrs,keepalive:true});

@@ -1,0 +1,302 @@
+// Our chat: "account" Edge Function
+// Creates accounts, upgrades old accounts to Supabase Auth on their first
+// sign-in, and handles password reset by email code. It runs with the
+// service role key, so none of this logic or data is exposed in the browser.
+//
+// Deploy with JWT verification OFF (the app uses the new publishable key,
+// which is not a JWT):  supabase functions deploy account --no-verify-jwt
+//
+// Secrets it reads (Supabase sets the first two for you):
+//   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+//   AUTH_EMAIL_DOMAIN (optional, default "accounts.ourchat.invalid")
+//   RESET_EMAIL_FUNCTION (optional, default "send-reset-code")
+
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const EMAIL_DOMAIN = Deno.env.get("AUTH_EMAIL_DOMAIN") || "accounts.ourchat.invalid";
+const RESET_EMAIL_FUNCTION = Deno.env.get("RESET_EMAIL_FUNCTION") || "send-reset-code";
+
+const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_RESEND_MS = 60 * 1000;
+const MAX_CODE_TRIES = 5;
+const MAX_LOGIN_FAILS = 10;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+
+const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+type Body = Record<string, unknown>;
+
+function reply(body: Body, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, "Content-Type": "application/json" },
+  });
+}
+const ok = (extra: Body = {}) => reply({ ok: true, ...extra });
+const fail = (error: string) => reply({ ok: false, error });
+
+// Same as the app: turn Arabic and Persian digits into 0-9
+function normDigits(s: unknown): string {
+  return String(s ?? "")
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+}
+const cleanUser = (s: unknown) => String(s ?? "").trim().replace(/\s+/g, " ");
+const cleanEmail = (s: unknown) => String(s ?? "").trim().toLowerCase();
+const isEmail = (s: string) => /^\S+@\S+\.\S+$/.test(s);
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => "\\" + c);
+
+async function sha256Hex(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function authEmailFor(code: string): string {
+  return code.toLowerCase().replace(/[^a-z0-9-]/g, "") + "@" + EMAIL_DOMAIN;
+}
+
+function randomFamCode(): string {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(5));
+  return "FAM-" + Array.from(bytes, (b) => abc[b % abc.length]).join("");
+}
+
+function random8Digits(): string {
+  const n = crypto.getRandomValues(new Uint32Array(1))[0];
+  return String(10000000 + (n % 90000000));
+}
+
+interface Lookup { username: string; email: string | null; legacy: boolean }
+
+async function lookup(username: string): Promise<Lookup | null> {
+  const { data, error } = await admin.rpc("login_lookup", { p_user: username });
+  if (error) throw error;
+  return (data && data[0]) || null;
+}
+
+async function accountRow(username: string) {
+  const { data, error } = await admin.from("accounts")
+    .select("user, code, auth_id").eq("user", username).maybeSingle();
+  if (error) throw error;
+  return data as { user: string; code: string; auth_id: string | null } | null;
+}
+
+async function privateRow(username: string) {
+  const { data, error } = await admin.from("account_private")
+    .select("user, email, legacy_pass, fail_count, fail_at").eq("user", username).maybeSingle();
+  if (error) throw error;
+  return data as {
+    user: string; email: string | null; legacy_pass: string | null;
+    fail_count: number; fail_at: string | null;
+  } | null;
+}
+
+// Create the Supabase Auth user for an old account and link it
+async function linkLegacyAccount(username: string, code: string, password: string): Promise<string> {
+  const email = authEmailFor(code);
+  const { data, error } = await admin.auth.admin.createUser({
+    email, password, email_confirm: true, user_metadata: { username },
+  });
+  if (error || !data.user) throw error || new Error("create_user_failed");
+  const uid = data.user.id;
+  const upd = await admin.from("accounts").update({ auth_id: uid }).eq("user", username).is("auth_id", null);
+  if (upd.error) {
+    await admin.auth.admin.deleteUser(uid);
+    throw upd.error;
+  }
+  await admin.from("account_private")
+    .update({ auth_id: uid, legacy_pass: null, fail_count: 0, fail_at: null }).eq("user", username);
+  return email;
+}
+
+// ---------- actions ----------
+
+async function signup(b: Body): Promise<Response> {
+  const username = cleanUser(b.username);
+  const password = normDigits(b.password);
+  const email = cleanEmail(b.email);
+  if (!username || username.length > 40) return fail("bad_username");
+  if (password.length < 8) return fail("short_password");
+  if (email && !isEmail(email)) return fail("bad_email");
+
+  // PostgREST treats "*" as a wildcard, so names with "*" are checked exactly
+  const taken = username.includes("*")
+    ? await admin.from("accounts").select("user").eq("user", username).limit(1)
+    : await admin.from("accounts").select("user").ilike("user", escapeLike(username)).limit(1);
+  if (taken.error) throw taken.error;
+  if (taken.data && taken.data.length) return fail("taken");
+
+  let code = randomFamCode();
+  for (let i = 0; i < 5; i++) {
+    const c = await admin.from("accounts").select("code").eq("code", code).maybeSingle();
+    if (!c.data) break;
+    code = randomFamCode();
+  }
+
+  const authEmail = authEmailFor(code);
+  const created = await admin.auth.admin.createUser({
+    email: authEmail, password, email_confirm: true, user_metadata: { username },
+  });
+  if (created.error || !created.data.user) throw created.error || new Error("create_user_failed");
+  const uid = created.data.user.id;
+
+  const ins = await admin.from("accounts").insert({
+    user: username, name: username, code, friends: [], auth_id: uid,
+    date: new Date().toLocaleDateString("ar"),
+  });
+  if (ins.error) {
+    await admin.auth.admin.deleteUser(uid);
+    if (ins.error.code === "23505") return fail("taken");
+    throw ins.error;
+  }
+  const priv = await admin.from("account_private").insert({ user: username, auth_id: uid, email: email || null });
+  if (priv.error) console.error("account_private insert failed", priv.error);
+  return ok({ email: authEmail, username });
+}
+
+// Old accounts: check the old password hash once, then move to Supabase Auth
+async function migrate(b: Body): Promise<Response> {
+  const raw = String(b.password ?? "");
+  const lk = await lookup(cleanUser(b.username));
+  if (!lk) return fail("not_found");
+  if (!lk.legacy) return ok({ email: lk.email, username: lk.username });
+
+  const acc = await accountRow(lk.username);
+  const priv = await privateRow(lk.username);
+  if (!acc || !priv || !priv.legacy_pass) return fail("wrong_password");
+
+  if (priv.fail_count >= MAX_LOGIN_FAILS && priv.fail_at &&
+      Date.now() - new Date(priv.fail_at).getTime() < LOGIN_LOCK_MS) {
+    return fail("too_many");
+  }
+
+  const candidates = [...new Set([raw, normDigits(raw), raw.trim(), normDigits(raw.trim())])];
+  let matched: string | null = null;
+  for (const c of candidates) {
+    if (c && (await sha256Hex(c)) === priv.legacy_pass) { matched = c; break; }
+  }
+  if (!matched) {
+    const recent = priv.fail_at && Date.now() - new Date(priv.fail_at).getTime() < LOGIN_LOCK_MS;
+    await admin.from("account_private").update({
+      fail_count: recent ? priv.fail_count + 1 : 1, fail_at: new Date().toISOString(),
+    }).eq("user", lk.username);
+    return fail("wrong_password");
+  }
+
+  const email = await linkLegacyAccount(lk.username, acc.code, normDigits(matched));
+  return ok({ email, username: lk.username });
+}
+
+async function resetRequest(b: Body): Promise<Response> {
+  const email = cleanEmail(b.email);
+  const lk = await lookup(cleanUser(b.username));
+  if (!lk) return fail("not_found");
+  const priv = await privateRow(lk.username);
+  if (!priv || !priv.email) return fail("no_email");
+  if (priv.email.trim().toLowerCase() !== email) return fail("email_mismatch");
+
+  const last = await admin.from("reset_codes").select("created_at")
+    .eq("username", lk.username).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (last.data && Date.now() - new Date(last.data.created_at).getTime() < CODE_RESEND_MS) {
+    return fail("wait");
+  }
+
+  const code = random8Digits();
+  const now = new Date();
+  await admin.from("reset_codes").delete().eq("username", lk.username);
+  const ins = await admin.from("reset_codes").insert({
+    username: lk.username, code, attempts: 0,
+    created_at: now.toISOString(), expires_at: new Date(now.getTime() + CODE_TTL_MS).toISOString(),
+  });
+  if (ins.error) throw ins.error;
+
+  const sent = await fetch(`${SUPABASE_URL}/functions/v1/${RESET_EMAIL_FUNCTION}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${SERVICE_KEY}`,
+      "apikey": SERVICE_KEY,
+    },
+    body: JSON.stringify({ username: lk.username, email: priv.email, code }),
+  }).catch(() => null);
+  if (!sent || !sent.ok) return fail("send_failed");
+  return ok({ username: lk.username });
+}
+
+// Checks the code; counts wrong tries
+async function checkCode(username: string, code: string): Promise<string | null> {
+  const { data, error } = await admin.from("reset_codes").select("*")
+    .eq("username", username).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (error) throw error;
+  if (!data) return "bad_code";
+  if (Date.now() > new Date(data.expires_at).getTime()) return "expired";
+  if ((data.attempts ?? 0) >= MAX_CODE_TRIES) return "too_many";
+  if (String(data.code) !== code) {
+    await admin.from("reset_codes").update({ attempts: (data.attempts ?? 0) + 1 })
+      .eq("username", username).eq("created_at", data.created_at);
+    return "bad_code";
+  }
+  return null;
+}
+
+async function resetVerify(b: Body): Promise<Response> {
+  const username = cleanUser(b.username);
+  const code = normDigits(b.code).replace(/\D/g, "");
+  if (!username || !/^\d{8}$/.test(code)) return fail("bad_code");
+  const problem = await checkCode(username, code);
+  return problem ? fail(problem) : ok();
+}
+
+async function resetConfirm(b: Body): Promise<Response> {
+  const username = cleanUser(b.username);
+  const code = normDigits(b.code).replace(/\D/g, "");
+  const password = normDigits(b.password);
+  if (!username || !/^\d{8}$/.test(code)) return fail("bad_code");
+  if (password.length < 8) return fail("short_password");
+  const problem = await checkCode(username, code);
+  if (problem) return fail(problem);
+
+  const acc = await accountRow(username);
+  if (!acc) return fail("not_found");
+  let email: string;
+  if (acc.auth_id) {
+    const upd = await admin.auth.admin.updateUserById(acc.auth_id, { password });
+    if (upd.error || !upd.data.user) throw upd.error || new Error("update_failed");
+    email = upd.data.user.email!;
+    await admin.from("account_private").update({ fail_count: 0, fail_at: null }).eq("user", username);
+  } else {
+    email = await linkLegacyAccount(username, acc.code, password);
+  }
+  await admin.from("reset_codes").delete().eq("username", username);
+  return ok({ email, username });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return fail("bad_request");
+  let body: Body;
+  try { body = await req.json(); } catch { return fail("bad_request"); }
+  try {
+    switch (body.action) {
+      case "signup": return await signup(body);
+      case "migrate": return await migrate(body);
+      case "reset_request": return await resetRequest(body);
+      case "reset_verify": return await resetVerify(body);
+      case "reset_confirm": return await resetConfirm(body);
+      default: return fail("bad_request");
+    }
+  } catch (e) {
+    console.error("account function error", body.action, e);
+    return fail("server");
+  }
+});
