@@ -212,6 +212,7 @@
     + '      <button type="button" class="m-btn success lg full hidden" id="btnSoloGameMode" onclick="startSoloSelectedGame()">اللعب الفردي (١ لاعب)</button>'
     + '      <button type="button" class="m-btn lg full" id="btnBotGameMode" onclick="goToBotLevels()">اللعب مع شخص آلي</button>'
     + '      <button type="button" class="m-btn tonal lg full" id="btnFriendsGameMode" onclick="openFriendsForGame()">اللعب مع الأصدقاء</button>'
+    + '      <button type="button" class="m-btn success lg full" id="btnChallengeLink" onclick="shareGameChallenge()">تحدّى صاحب برابط 🔗</button>'
     + '      <button type="button" class="m-btn ghost full" onclick="showGamesStep(\'store\')">رجوع إلى المتجر</button>'
     + '    </div>'
     + '    <div id="gmStepBotLevel" class="hidden">'
@@ -234,6 +235,7 @@
     + '      <div class="field-hint" id="gmFriendsStepHint">اختر صديقاً لإرسال مشاركة اللعب إليه:</div>'
     + '      <div id="gmFriendsGameList" style="display:flex;flex-direction:column;gap:8px;margin:10px 0;max-height:260px;overflow-y:auto"></div>'
     + '      <button type="button" class="m-btn lg full hidden" id="btnStartMultiFriendGame" onclick="confirmMultiFriendInvite()">بدء وإرسال الدعوات</button>'
+    + '      <button type="button" class="m-btn success full" onclick="shareGameChallenge()">صاحبك مو هنا؟ أرسل له رابط تحدي 🔗</button>'
     + '      <button type="button" class="m-btn ghost full" onclick="showGamesStep(\'modes\')">رجوع</button>'
     + '    </div>'
     + '    <div id="gmStepRinging" class="hidden center-txt">'
@@ -658,6 +660,8 @@ function confirmStoreSelection(){
   if(botBtn){
     botBtn.classList.toggle('hidden', selectedGameType === 'blockblast');
   }
+  var chBtn = $('btnChallengeLink');
+  if(chBtn) chBtn.classList.toggle('hidden', typeof CHALLENGE_GAMES !== 'undefined' && !CHALLENGE_GAMES[selectedGameType]);
   if(frBtn){
     if(selectedGameType === 'blockblast') frBtn.textContent = 'تحدي الأصدقاء (دقيقتان ⏱️ — أعلى نقاط)';
     else if(selectedGameType === 'uno' || selectedGameType === 'snakes') frBtn.textContent = 'اللعب مع الأصدقاء (٢–٤ لاعبين)';
@@ -835,8 +839,23 @@ function launchFriendGameByType(gameType, friendCode, sessId, isHost, players){
   else startFriendXoGame(friendCode, sessId, isHost ? 'X' : 'O');
 }
 
-function inviteFriendToGame(friendCode){
+/* A link that adds you and starts this game with whoever opens it */
+function gameChallengeUrl(gType){
+  return shareCodeUrl() + '&play=' + encodeURIComponent(gType || 'xo');
+}
+function shareGameChallenge(){
+  if(!me || isGuestMode) return;
+  var gType = selectedGameType || 'xo';
+  if(typeof CHALLENGE_GAMES !== 'undefined' && !CHALLENGE_GAMES[gType]) gType = 'xo';
+  var url = gameChallengeUrl(gType);
+  var txt = 'تحديتك في ' + gameTitleById(gType) + ' 🎮 خلنا نشوف مين يفوز!\nافتح الرابط وبنلعب على طول:\n' + url;
+  lsSet('did_share_' + me.user, '1');
+  if(navigator.share) shareText('Our chat', txt); else openWhatsApp(txt);
+}
+
+function inviteFriendToGame(friendCode, opts){
   if(!friendCode || !me) return;
+  opts = opts || {};
   var nm = namesByCode[friendCode] || friendCode;
   var isOn = !!onlineCodes[friendCode];
   var gType = selectedGameType || 'xo';
@@ -850,9 +869,12 @@ function inviteFriendToGame(friendCode){
     sessionId: sessId,
     fromCode: me.code,
     fromName: me.name || me.user,
-    players: players
+    players: players,
+    challenge: !!opts.challenge
   });
-  triggerPushNotification(friendCode, 'دعوة لعبة ' + gameTitleById(gType) + ' من ' + (me.name || me.user));
+  triggerPushNotification(friendCode, opts.challenge
+    ? ((me.name || me.user) + ' قبل تحديك في ' + gameTitleById(gType) + ' 🎮')
+    : ('دعوة لعبة ' + gameTitleById(gType) + ' من ' + (me.name || me.user)));
 
   if(isOn){
     toast('تم إرسال مشاركة ' + gameTitleById(gType) + ' إلى ' + nm + ' ✓', 'ok');
@@ -924,10 +946,11 @@ handleSig = async function(data){
     gmPendingInvite = data;
     var gName = gameTitleById(data.game || 'xo');
     if(typeof startRingtone === 'function') startRingtone(true);
+    var fromNm = (data.fromCode && namesByCode[data.fromCode]) || data.fromName || 'صديق';
     var ok = await uiConfirm(
-      'دعوة لعبة ' + gName,
-      (data.fromName || data.fromCode || 'صديق') + ' يدعوك للعب ' + gName + '. هل تريد القبول؟',
-      'قبول اللعب',
+      data.challenge ? (fromNm + ' قبل تحديك 🎮') : ('دعوة لعبة ' + gName),
+      data.challenge ? ('جاهز يلعب معك ' + gName + ' الحين. تبدأون؟') : (fromNm + ' يدعوك للعب ' + gName + '. هل تريد القبول؟'),
+      data.challenge ? 'يلا نلعب' : 'قبول اللعب',
       false,
       'forum'
     );
