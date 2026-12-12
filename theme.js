@@ -431,9 +431,17 @@ function recordStorePurchaseCount(){
   lsSet('ourchat_purchases_' + u, String(getShopPurchasesCount() + 1));
   refreshStarsUI();
 }
-function recordStoreGameWin(gameId, isFriendMatch){
+function recordStoreGameWin(gameId, isFriendMatch, opponentCode){
   if(!isFriendMatch) return;
   var u = _stUser(); if(!u || isGuestMode) return;
+  // نسجّل الفوز في السيرفر عشان يبان في بروفايلك ولأصحابك
+  if(opponentCode && typeof db !== 'undefined' && db && db.rpc){
+    try{
+      db.rpc('record_game_win', { p_game: gameId, p_opponent: opponentCode }).then(function(r){
+        if(r && !r.error && r.data > 0 && typeof myGameWinsCache !== 'undefined') myGameWinsCache = null;
+      }, function(){});
+    }catch(e){}
+  }
   var next = getGamesWonCount() + 1;
   lsSet('ourchat_games_won_' + u, String(next));
   if(gameId){
