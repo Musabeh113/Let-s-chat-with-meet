@@ -312,6 +312,7 @@ function previewOf(m,isGroup){
   else if(t==='video')s='🎬 فيديو'+(txt?' '+txt:'');
   else if(t==='file')s='📄 '+(txt||'ملف');
   else if(t==='voice'){var d=parseDur(txt);s='🎤 رسالة صوتية'+(d?' ('+arDigits(fmtDur(d))+')':'')}
+  else if(t==='story_reply')s='💬 رد على الحالة: '+txt;
   else if(t==='call'){var info=callInfo(m);s=(info.video?'🎥 ':'📞 ')+info.short}
   else s=txt;
   s=s.replace(/\s+/g,' ').trim();
